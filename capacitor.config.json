@@ -1,0 +1,9 @@
+{
+  "appId": "com.bedufx.app",
+  "appName": "BeduFX",
+  "webDir": "dist",
+  "backgroundColor": "#0b0d12",
+  "server": {
+    "androidScheme": "https"
+  }
+}
