@@ -1,5 +1,9 @@
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+
 (() => {
   'use strict';
+  const IS_NATIVE=Capacitor.isNativePlatform();
   const WS_BASE = 'wss://ws.twelvedata.com/v1/quotes/price?apikey=';
   const REST_BASE = 'https://api.twelvedata.com/time_series';
   const WATCH = [
@@ -12,7 +16,7 @@
     {symbol:'BTC/USD', name:'Bitcoin / U.S. Dollar', icon:'₿', cls:'btcflag', precision:2},
   ];
   const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
-  const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, loadId:0, toastTimer:null};
+  const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', pushToken:localStorage.getItem('bedufx.fcm.token')||'', pushListeners:false, socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, loadId:0, toastTimer:null};
   const $ = id => document.getElementById(id);
   const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);
   const fmt = (n, places=2) => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places}) : '—';
@@ -20,7 +24,29 @@
 
   function setConnection(status,label){const pill=$('connectionText').parentElement;pill.className='session-pill '+status;$('connectionText').textContent=label}
   function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.classList.remove('show'),3400)}
-  function syncAlertButton(){const button=$('enableAlerts');if(!button)return;if(!('Notification'in window)){button.textContent='Alert aktif';button.disabled=true;button.title='Pemberitahuan dalam aplikasi tetap aktif';return}const permission=Notification.permission;button.textContent=permission==='granted'?'Notifikasi aktif':permission==='denied'?'Notifikasi diblokir':'Aktifkan alert';button.title=permission==='denied'?'Izinkan notifikasi BeduFX melalui pengaturan browser':'Tampilkan alert sinyal di browser'}
+  function renderPushToken(){const panel=$('pushTokenPanel');if(!panel)return;panel.hidden=!IS_NATIVE||!state.pushToken;if(state.pushToken)$('pushTokenValue').value=state.pushToken}
+  function syncAlertButton(){const button=$('enableAlerts');if(!button)return;if(IS_NATIVE){button.textContent=state.pushToken?'Notifikasi aktif':'Aktifkan alert';button.title=state.pushToken?'Perangkat ini terdaftar untuk push':'Izinkan notifikasi untuk mendaftarkan perangkat';renderPushToken();return}if(!('Notification'in window)){button.textContent='Alert aktif';button.disabled=true;button.title='Pemberitahuan dalam aplikasi tetap aktif';return}const permission=Notification.permission;button.textContent=permission==='granted'?'Notifikasi aktif':permission==='denied'?'Notifikasi diblokir':'Aktifkan alert';button.title=permission==='denied'?'Izinkan notifikasi BeduFX melalui pengaturan browser':'Tampilkan alert sinyal di browser'}
+  async function activatePush(){
+    if(!IS_NATIVE){
+      if(!('Notification'in window)){toast('Alert sinyal dalam aplikasi sudah aktif.');return}
+      if(Notification.permission==='granted'){toast('Notifikasi browser sudah aktif.');return}
+      if(Notification.permission==='denied'){toast('Izinkan notifikasi BeduFX di pengaturan browser.');return}
+      const permission=await Notification.requestPermission();syncAlertButton();toast(permission==='granted'?'Notifikasi browser diaktifkan.':'Alert tetap tampil di dalam BeduFX.');return;
+    }
+    try{
+      if(!state.pushListeners){
+        state.pushListeners=true;
+        await PushNotifications.addListener('registration',token=>{state.pushToken=token.value;localStorage.setItem('bedufx.fcm.token',token.value);syncAlertButton();toast('Pendaftaran push selesai.');});
+        await PushNotifications.addListener('registrationError',error=>{state.pushListeners=false;toast(`Pendaftaran push gagal: ${error.error||'periksa konfigurasi Firebase'}`);});
+        await PushNotifications.addListener('pushNotificationReceived',notification=>toast(notification.title||'Sinyal BeduFX baru'));
+      }
+      let permission=await PushNotifications.checkPermissions();
+      if(permission.receive==='prompt'||permission.receive==='prompt-with-rationale')permission=await PushNotifications.requestPermissions();
+      if(permission.receive!=='granted'){toast('Izinkan notifikasi BeduFX di pengaturan Android.');return}
+      await PushNotifications.register();
+    }catch(error){state.pushListeners=false;toast(`Push belum siap: ${error.message||'lengkapi konfigurasi Firebase'}`)}
+  }
+  async function copyPushToken(){if(!state.pushToken)return;try{await navigator.clipboard.writeText(state.pushToken)}catch{const input=$('pushTokenValue');input.focus();input.select();document.execCommand('copy')}toast('Token FCM disalin. Tambahkan ke GitHub Actions secret FCM_DEVICE_TOKEN.')}
   function sendSignalAlert(marker,bar){const side=marker.shape==='arrowUp'?'BUY':'SELL',value=price(state.active,bar.close),message=`Sinyal ${side} ${state.active} · ${value}`;toast(message);if('Notification'in window&&Notification.permission==='granted'){try{new Notification(`BeduFX · ${side} ${state.active}`,{body:`Harga sinyal: ${value}`})}catch{}}}
   function showModal(){$('settingsModal').hidden=false;$('settingsError').textContent='';$('apiKey').value=state.key;setTimeout(()=>$('apiKey').focus(),40)}
   function closeModal(){$('settingsModal').hidden=true}
@@ -117,7 +143,7 @@
   document.querySelectorAll('#timeframes .tf').forEach(button=>button.addEventListener('click',()=>selectInterval(button.dataset.interval)));
   $('customTimeframeToggle').addEventListener('click',()=>{const form=$('customTimeframeForm');form.hidden=!form.hidden;$('customTimeframeToggle').setAttribute('aria-expanded',String(!form.hidden));if(!form.hidden)$('customIntervalValue').focus()});
   $('customTimeframeForm').addEventListener('submit',event=>{event.preventDefault();const value=Number($('customIntervalValue').value),unit=$('customIntervalUnit').value,max=unit==='min'?59:unit==='hour'?23:30;if(!Number.isInteger(value)||value<(unit==='min'?2:1)||value>max){toast(`Pilih ${unit==='min'?'2–59 menit':unit==='hour'?'1–23 jam':'1–30 hari'}.`);return}selectInterval(`custom:${value}:${unit}`);$('customTimeframeForm').hidden=true;$('customTimeframeToggle').setAttribute('aria-expanded','false')});
-  $('enableAlerts').addEventListener('click',async()=>{if(!('Notification'in window)){toast('Alert sinyal dalam aplikasi sudah aktif.');return}if(Notification.permission==='granted'){toast('Notifikasi browser sudah aktif.');return}if(Notification.permission==='denied'){toast('Izinkan notifikasi BeduFX di pengaturan browser.');return}const permission=await Notification.requestPermission();syncAlertButton();toast(permission==='granted'?'Notifikasi browser diaktifkan.': 'Alert tetap tampil di dalam BeduFX.')});syncAlertButton();
+  $('enableAlerts').addEventListener('click',activatePush);$('copyPushToken').addEventListener('click',copyPushToken);syncAlertButton();if(IS_NATIVE&&state.pushToken)activatePush();
   document.querySelectorAll('[data-chart-type]').forEach(button=>button.addEventListener('click',()=>{state.chartType=button.dataset.chartType;document.querySelectorAll('[data-chart-type]').forEach(x=>x.classList.toggle('active',x===button));if(state.chart){state.candles.applyOptions({visible:state.chartType==='candles'});state.closeLine.applyOptions({visible:state.chartType==='line'})}}));
   $('fitChart').addEventListener('click',()=>{const end=state.latestSignalIndex>=0?state.latestSignalIndex:state.bars.length-1;state.chart?.timeScale().setVisibleLogicalRange({from:Math.max(0,end-34),to:Math.min(state.bars.length+5,end+6)})});$('toggleFullscreen').addEventListener('click',()=>$('chartPanel').classList.toggle('fullscreen-chart'));$('toggleWatchlist').addEventListener('click',toggleWatchlist);$('focusWatchlist').addEventListener('click',toggleWatchlist);$('focusChart').addEventListener('click',()=>$('chartPanel').scrollIntoView({behavior:'smooth'}));window.addEventListener('keydown',event=>{if(event.key==='Escape'){closeModal();$('chartPanel').classList.remove('fullscreen-chart')}});
   function tick(){const now=new Date();$('clockText').textContent=new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now)+' WITA';$('dateText').textContent=new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Makassar',weekday:'long',day:'2-digit',month:'long',year:'numeric'}).format(now).toUpperCase()}

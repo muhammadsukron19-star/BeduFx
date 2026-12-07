@@ -10,9 +10,12 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "@capacitor/push-notifications": "^6.0.4",
+    "firebase-admin": "^13.0.0",
     "lightweight-charts": "4.2.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.0"
+    "@capacitor/cli": "^6.2.0",
+    "esbuild": "^0.25.0"
   }
 }

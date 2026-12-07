@@ -1,12 +1,21 @@
 // Menyalin file website ke dist/ dan mengganti CDN unpkg dengan salinan lokal
 // supaya chart tetap termuat di dalam APK (tanpa bergantung pada unpkg).
 import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { build } from 'esbuild';
 
 const dist = 'dist';
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(`${dist}/vendor`, { recursive: true });
 
-for (const file of ['style.css', 'app.js']) cpSync(file, `${dist}/${file}`);
+for (const file of ['style.css', 'push-token.css']) cpSync(file, `${dist}/${file}`);
+await build({
+  entryPoints: ['app.js'],
+  outfile: `${dist}/app.js`,
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'es2020',
+});
 
 const lib = 'node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js';
 if (!existsSync(lib)) {

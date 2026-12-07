@@ -48,3 +48,22 @@ Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy deng
 - `app.js` — koneksi provider, chart, indikator CRT/SMC, dan antarmuka
 - `CRT_SMC_XAUUSD.pine` — sumber logika indikator asli
 - `server.js` — server lokal sederhana
+
+## APK Android dan notifikasi saat aplikasi ditutup
+
+APK dibuat oleh GitHub Actions melalui `.github/workflows/android-apk.yml`. Untuk notifikasi Android, gunakan Firebase Spark dan FCM. Notifikasi FCM tidak memerlukan paket Blaze; layanan pemantau memakai GitHub Actions terjadwal agar tidak memakai Cloud Functions.
+
+### Konfigurasi Firebase
+
+1. Buat project Firebase dengan paket **Spark (gratis)** dan daftarkan aplikasi Android bernama `com.bedufx.app`.
+2. Simpan isi `google-services.json` sebagai GitHub Actions secret bernama `GOOGLE_SERVICES_JSON`.
+3. Buat kunci service account Firebase Admin SDK, lalu simpan seluruh JSON sebagai secret `FIREBASE_SERVICE_ACCOUNT_JSON`. Jangan commit atau membagikan file private key ini.
+4. Simpan API key Twelve Data sebagai secret `TWELVE_DATA_API_KEY`.
+5. Jalankan workflow **Build APK** atau push commit. Saat `GOOGLE_SERVICES_JSON` tersedia, APK akan dibangun dengan konfigurasi FCM.
+6. Pasang APK, buka aplikasi, tekan **Aktifkan alert**, lalu salin token perangkat yang muncul pada pengaturan. Simpan sebagai secret `FCM_DEVICE_TOKEN`.
+
+### Pemantau gratis
+
+Workflow `.github/workflows/signal-monitor.yml` memeriksa sinyal setiap lima menit dan mengirim notifikasi melalui FCM. Pengaturan awal memantau `XAU/USD` pada `15min`; ubah GitHub Actions variables `BEDUFX_SYMBOL` dan `BEDUFX_INTERVAL` bila perlu. Interval yang didukung: `1min`, `5min`, dan `15min`.
+
+Jadwal GitHub Actions dapat terlambat ketika layanan sedang sibuk, sehingga pengiriman tidak real-time atau dijamin tepat waktu. Setiap pemeriksaan memakai satu permintaan time series Twelve Data (sekitar 288 permintaan per hari); kuota provider dan permintaan dari aplikasi juga berlaku. Pastikan repository Actions secrets berisi nilai di atas sebelum mengharapkan push.

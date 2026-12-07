@@ -1,0 +1,7 @@
+.push-token-panel{margin-top:16px;padding:12px;border:1px solid #343949;background:#171b24;border-radius:7px}
+.push-token-panel strong{font-size:11px}
+.push-token-panel p{margin:7px 0 10px;color:#a0a6b4;font-size:10px;line-height:1.5}
+.push-token-panel code{color:#edc477}
+.push-token-row{display:flex;gap:8px;align-items:stretch}
+.push-token-row input{min-width:0;flex:1;padding:8px;border:1px solid #343949;border-radius:5px;background:#0e1118;color:#dce0e8;font:9px 'DM Mono',monospace}
+.push-token-row button{border:1px solid #4a4e58;border-radius:5px;background:#252a34;padding:0 10px;font-size:10px}
