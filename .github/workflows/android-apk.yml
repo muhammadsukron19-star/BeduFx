@@ -26,9 +26,20 @@ jobs:
           npm run build
 
       - name: Tambah platform Android
+        run: npx cap add android
+
+      - name: Configure Firebase Android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          npx cap add android
-          npx cap sync android
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON belum diatur; APK ini belum dapat mendaftar ke FCM."
+          fi
+
+      - name: Sync Capacitor plugins
+        run: npx cap sync android
 
       - name: Build APK (debug)
         working-directory: android

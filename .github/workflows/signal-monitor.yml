@@ -1,0 +1,51 @@
+name: Monitor BeduFX signals
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check notification secrets
+        id: config
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
+        run: |
+          if [ -z "$TWELVE_DATA_API_KEY" ] || [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FCM_DEVICE_TOKEN" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Secrets belum lengkap; pemeriksaan sinyal dilewati." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.config.outputs.ready == 'true'
+        run: npm install
+
+      - name: Check signals and send FCM push
+        if: steps.config.outputs.ready == 'true'
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SIGNAL_SYMBOL: ${{ vars.BEDUFX_SYMBOL || 'XAU/USD' }}
+          SIGNAL_INTERVAL: ${{ vars.BEDUFX_INTERVAL || '15min' }}
+        run: node scripts/monitor-signals.mjs
