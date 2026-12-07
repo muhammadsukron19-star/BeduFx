@@ -64,8 +64,8 @@ APK dibuat oleh GitHub Actions melalui `.github/workflows/android-apk.yml`. Untu
 
 ### Pemantau gratis
 
-Workflow `.github/workflows/signal-monitor.yml` memeriksa sinyal `XAU/USD` dan `BTC/USD` setiap 15 menit, lalu mengirim notifikasi melalui FCM. Default timeframe analisis adalah `15min`; ubah GitHub Actions variables `BEDUFX_SYMBOLS` dan `BEDUFX_INTERVAL` bila perlu. Interval yang didukung: `1min`, `5min`, dan `15min`.
+Workflow `.github/workflows/signal-monitor.yml` hanya memeriksa sinyal `XAU/USD` pada timeframe `5min` dan `15min` setiap lima menit, lalu mengirim notifikasi melalui FCM.
 
-Jadwal GitHub Actions dapat terlambat ketika layanan sedang sibuk, sehingga pengiriman tidak real-time atau dijamin tepat waktu. Dengan dua simbol setiap 15 menit, monitor memakai sekitar 192 kredit API per hari (dua permintaan per pemeriksaan), di bawah batas Basic gratis Twelve Data sebesar 800 kredit per hari. Pemakaian dashboard BeduFX dan permintaan lain dengan API key yang sama ikut memakai kuota tersebut. Pastikan repository Actions secrets berisi nilai di atas sebelum mengharapkan push.
+Jadwal GitHub Actions dapat terlambat ketika layanan sedang sibuk, sehingga pengiriman tidak real-time atau dijamin tepat waktu. Satu simbol pada dua timeframe setiap lima menit memakai sekitar 576 kredit API per hari (dua permintaan per pemeriksaan), di bawah batas Basic gratis Twelve Data sebesar 800 kredit per hari. Pemakaian dashboard BeduFX dan permintaan lain dengan API key yang sama ikut memakai kuota tersebut. Pastikan repository Actions secrets berisi nilai di atas sebelum mengharapkan push.
 
 Untuk menguji FCM tanpa memakai kredit Twelve Data, buka **Actions → Monitor BeduFX signals → Run workflow**, centang `test_push`, lalu jalankan workflow. Mode ini mengirim satu notifikasi uji ke `FCM_DEVICE_TOKEN` dan tidak mengubah status sinyal.
