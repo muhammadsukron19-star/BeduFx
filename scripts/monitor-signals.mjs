@@ -1,18 +1,19 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const API_KEY = process.env.TWELVE_DATA_API_KEY;
 const SERVICE_ACCOUNT = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 const DEVICE_TOKEN = process.env.FCM_DEVICE_TOKEN;
-const REPOSITORY = process.env.GITHUB_REPOSITORY;
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const SYMBOL = process.env.SIGNAL_SYMBOL || 'XAU/USD';
 const INTERVAL = process.env.SIGNAL_INTERVAL || '15min';
+const STATE_DIR = process.env.SIGNAL_STATE_DIR || '.github/bedufx-signal-state';
+const STATE_ID = `${SYMBOL}_${INTERVAL}`.replace(/[^A-Z0-9_-]/gi, '_').toUpperCase();
+const STATE_FILE = join(STATE_DIR, `${STATE_ID}.txt`);
 const INTERVAL_SECONDS = { '1min': 60, '5min': 300, '15min': 900 }[INTERVAL];
-const STATE_VARIABLE = `BEDUFX_LAST_SIGNAL_${SYMBOL.replace(/[^A-Z0-9]/gi, '_')}_${INTERVAL}`.toUpperCase();
-const VARIABLE_URL = `https://api.github.com/repos/${REPOSITORY}/actions/variables/${STATE_VARIABLE}`;
 
-if (!API_KEY || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !REPOSITORY || !GITHUB_TOKEN || !INTERVAL_SECONDS) {
+if (!API_KEY || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !INTERVAL_SECONDS) {
   throw new Error('Lengkapi secrets TWELVE_DATA_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, FCM_DEVICE_TOKEN dan interval 1m/5m/15m.');
 }
 
@@ -102,40 +103,19 @@ function findSignals(bars, higherTimeframe) {
   return signals;
 }
 
-async function githubRequest(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${GITHUB_TOKEN}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  });
-}
-
 async function lastNotifiedTime() {
-  const response = await githubRequest(VARIABLE_URL);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Tidak bisa membaca state notifikasi GitHub: HTTP ${response.status}`);
-  const variable = await response.json();
-  return Number(variable.value) || null;
+  try {
+    const value = await readFile(STATE_FILE, 'utf8');
+    return Number(value.trim()) || null;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 async function saveNotifiedTime(time) {
-  const previous = await githubRequest(VARIABLE_URL);
-  const payload = JSON.stringify({ value: String(time) });
-  if (previous.status === 404) {
-    const created = await githubRequest(`https://api.github.com/repos/${REPOSITORY}/actions/variables`, {
-      method: 'POST', body: JSON.stringify({ name: STATE_VARIABLE, value: String(time) }),
-    });
-    if (!created.ok) throw new Error(`Tidak bisa menyimpan state notifikasi GitHub: HTTP ${created.status}`);
-    return;
-  }
-  if (!previous.ok) throw new Error(`Tidak bisa membaca state notifikasi GitHub: HTTP ${previous.status}`);
-  const updated = await githubRequest(VARIABLE_URL, { method: 'PATCH', body: payload });
-  if (!updated.ok) throw new Error(`Tidak bisa memperbarui state notifikasi GitHub: HTTP ${updated.status}`);
+  await mkdir(STATE_DIR, { recursive: true });
+  await writeFile(STATE_FILE, `${time}\n`, 'utf8');
 }
 
 async function main() {
