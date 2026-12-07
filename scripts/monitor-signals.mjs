@@ -6,6 +6,7 @@ import { join } from 'node:path';
 const API_KEY = process.env.TWELVE_DATA_API_KEY;
 const SERVICE_ACCOUNT = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 const DEVICE_TOKEN = process.env.FCM_DEVICE_TOKEN;
+const TEST_PUSH = process.env.SIGNAL_TEST_PUSH === 'true';
 const SYMBOLS = [...new Set((process.env.SIGNAL_SYMBOLS || process.env.SIGNAL_SYMBOL || 'XAU/USD,BTC/USD')
   .split(',').map(symbol => symbol.trim()).filter(Boolean))];
 const INTERVAL = process.env.SIGNAL_INTERVAL || '15min';
@@ -17,8 +18,23 @@ function stateFileFor(symbol) {
   return join(STATE_DIR, `${stateId}.txt`);
 }
 
-if (!API_KEY || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !INTERVAL_SECONDS) {
-  throw new Error('Lengkapi secrets TWELVE_DATA_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, FCM_DEVICE_TOKEN dan interval 1m/5m/15m.');
+if ((!TEST_PUSH && !API_KEY) || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !INTERVAL_SECONDS) {
+  throw new Error('Lengkapi secrets Firebase/FCM dan API Twelve Data untuk pemantauan sinyal.');
+}
+
+async function sendTestPush() {
+  const credentials = JSON.parse(SERVICE_ACCOUNT);
+  const app = getApps()[0] || initializeApp({ credential: cert(credentials), projectId: credentials.project_id });
+  await getMessaging(app).send({
+    token: DEVICE_TOKEN,
+    notification: {
+      title: 'BeduFX · Tes notifikasi',
+      body: 'FCM berhasil mengirim notifikasi ke HP ini.',
+    },
+    data: { test: 'true' },
+    android: { priority: 'high', notification: { channelId: 'default' } },
+  });
+  console.log('Notifikasi tes berhasil dikirim melalui FCM.');
 }
 
 function barsFrom(values) {
@@ -123,6 +139,11 @@ async function saveNotifiedTime(time, stateFile) {
 }
 
 async function main() {
+  if (TEST_PUSH) {
+    await sendTestPush();
+    return;
+  }
+
   const now = Math.floor(Date.now() / 1000);
   for (const symbol of SYMBOLS) {
     const stateFile = stateFileFor(symbol);
