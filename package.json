@@ -4,7 +4,7 @@
   "private": true,
   "description": "BeduFX — Terminal Forex",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node build.mjs",
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
