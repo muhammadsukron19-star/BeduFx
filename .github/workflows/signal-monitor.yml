@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      test_push:
+        description: 'Kirim satu notifikasi uji langsung ke HP tanpa memakai kredit Twelve Data'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,8 +43,16 @@ jobs:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
+          SIGNAL_TEST_PUSH: ${{ inputs.test_push }}
         run: |
-          if [ -z "$TWELVE_DATA_API_KEY" ] || [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FCM_DEVICE_TOKEN" ]; then
+          if [ "$SIGNAL_TEST_PUSH" = "true" ]; then
+            if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FCM_DEVICE_TOKEN" ]; then
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              echo "Secret Firebase/FCM belum lengkap." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -z "$TWELVE_DATA_API_KEY" ] || [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FCM_DEVICE_TOKEN" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "Secrets belum lengkap; pemeriksaan sinyal dilewati." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -55,13 +69,14 @@ jobs:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
+          SIGNAL_TEST_PUSH: ${{ inputs.test_push }}
           SIGNAL_STATE_DIR: .github/bedufx-signal-state
           SIGNAL_SYMBOLS: ${{ vars.BEDUFX_SYMBOLS || 'XAU/USD,BTC/USD' }}
           SIGNAL_INTERVAL: ${{ vars.BEDUFX_INTERVAL || '15min' }}
         run: node scripts/monitor-signals.mjs
 
       - name: Save signal state
-        if: success()
+        if: success() && inputs.test_push != true
         uses: actions/cache/save@v4
         with:
           path: .github/bedufx-signal-state
