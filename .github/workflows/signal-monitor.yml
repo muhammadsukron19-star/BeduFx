@@ -2,7 +2,7 @@ name: Monitor BeduFX signals
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       test_push:
@@ -71,8 +71,8 @@ jobs:
           FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
           SIGNAL_TEST_PUSH: ${{ inputs.test_push }}
           SIGNAL_STATE_DIR: .github/bedufx-signal-state
-          SIGNAL_SYMBOLS: ${{ vars.BEDUFX_SYMBOLS || 'XAU/USD,BTC/USD' }}
-          SIGNAL_INTERVAL: ${{ vars.BEDUFX_INTERVAL || '15min' }}
+          SIGNAL_SYMBOLS: XAU/USD
+          SIGNAL_INTERVALS: 5min,15min
         run: node scripts/monitor-signals.mjs
 
       - name: Save signal state
