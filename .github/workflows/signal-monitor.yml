@@ -2,7 +2,7 @@ name: Monitor BeduFX signals
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FCM_DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
           SIGNAL_STATE_DIR: .github/bedufx-signal-state
-          SIGNAL_SYMBOL: ${{ vars.BEDUFX_SYMBOL || 'XAU/USD' }}
+          SIGNAL_SYMBOLS: ${{ vars.BEDUFX_SYMBOLS || 'XAU/USD,BTC/USD' }}
           SIGNAL_INTERVAL: ${{ vars.BEDUFX_INTERVAL || '15min' }}
         run: node scripts/monitor-signals.mjs
 
