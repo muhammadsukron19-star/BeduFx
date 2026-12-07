@@ -7,18 +7,20 @@ const API_KEY = process.env.TWELVE_DATA_API_KEY;
 const SERVICE_ACCOUNT = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 const DEVICE_TOKEN = process.env.FCM_DEVICE_TOKEN;
 const TEST_PUSH = process.env.SIGNAL_TEST_PUSH === 'true';
-const SYMBOLS = [...new Set((process.env.SIGNAL_SYMBOLS || process.env.SIGNAL_SYMBOL || 'XAU/USD,BTC/USD')
+const SYMBOLS = [...new Set((process.env.SIGNAL_SYMBOLS || 'XAU/USD')
   .split(',').map(symbol => symbol.trim()).filter(Boolean))];
-const INTERVAL = process.env.SIGNAL_INTERVAL || '15min';
+const INTERVALS = [...new Set((process.env.SIGNAL_INTERVALS || '5min,15min')
+  .split(',').map(interval => interval.trim()).filter(Boolean))];
 const STATE_DIR = process.env.SIGNAL_STATE_DIR || '.github/bedufx-signal-state';
-const INTERVAL_SECONDS = { '1min': 60, '5min': 300, '15min': 900 }[INTERVAL];
+const INTERVAL_SECONDS = { '1min': 60, '5min': 300, '15min': 900 };
 
-function stateFileFor(symbol) {
-  const stateId = `${symbol}_${INTERVAL}`.replace(/[^A-Z0-9_-]/gi, '_').toUpperCase();
+function stateFileFor(symbol, interval) {
+  const stateId = `${symbol}_${interval}`.replace(/[^A-Z0-9_-]/gi, '_').toUpperCase();
   return join(STATE_DIR, `${stateId}.txt`);
 }
 
-if ((!TEST_PUSH && !API_KEY) || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !INTERVAL_SECONDS) {
+if ((!TEST_PUSH && !API_KEY) || !SERVICE_ACCOUNT || !DEVICE_TOKEN || !SYMBOLS.length
+  || !INTERVALS.length || INTERVALS.some(interval => !INTERVAL_SECONDS[interval])) {
   throw new Error('Lengkapi secrets Firebase/FCM dan API Twelve Data untuk pemantauan sinyal.');
 }
 
@@ -47,9 +49,9 @@ function barsFrom(values) {
   })).filter(bar => Number.isFinite(bar.time) && Number.isFinite(bar.close)).sort((a, b) => a.time - b.time);
 }
 
-async function fetchBars(symbol) {
+async function fetchBars(symbol, interval) {
   const url = new URL('https://api.twelvedata.com/time_series');
-  url.search = new URLSearchParams({ symbol, interval: INTERVAL, outputsize: '500', timezone: 'UTC', apikey: API_KEY });
+  url.search = new URLSearchParams({ symbol, interval, outputsize: '500', timezone: 'UTC', apikey: API_KEY });
   const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
   const data = await response.json();
   if (!response.ok || data.status === 'error' || !data.values) throw new Error(data.message || `Twelve Data HTTP ${response.status}`);
@@ -146,42 +148,45 @@ async function main() {
 
   const now = Math.floor(Date.now() / 1000);
   for (const symbol of SYMBOLS) {
-    const stateFile = stateFileFor(symbol);
-    const bars = (await fetchBars(symbol)).filter(bar => bar.time + INTERVAL_SECONDS <= now);
-    if (bars.length < 20) throw new Error(`Data candle selesai untuk ${symbol} dari Twelve Data belum cukup.`);
-    const signals = findSignals(bars, hourlyBars(bars));
-    const latest = signals.at(-1);
-    if (!latest) {
-      console.log(`Tidak ada sinyal baru untuk ${symbol} ${INTERVAL}.`);
-      continue;
-    }
+    for (const interval of INTERVALS) {
+      const intervalSeconds = INTERVAL_SECONDS[interval];
+      const stateFile = stateFileFor(symbol, interval);
+      const bars = (await fetchBars(symbol, interval)).filter(bar => bar.time + intervalSeconds <= now);
+      if (bars.length < 20) throw new Error(`Data candle selesai untuk ${symbol} ${interval} dari Twelve Data belum cukup.`);
+      const signals = findSignals(bars, hourlyBars(bars));
+      const latest = signals.at(-1);
+      if (!latest) {
+        console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval}.`);
+        continue;
+      }
 
-    const lastSent = await lastNotifiedTime(stateFile);
-    if (lastSent && latest.time <= lastSent) {
-      console.log(`Sinyal terakhir ${symbol} ${latest.time} sudah pernah dikirim.`);
-      continue;
-    }
+      const lastSent = await lastNotifiedTime(stateFile);
+      if (lastSent && latest.time <= lastSent) {
+        console.log(`Sinyal terakhir ${symbol} ${interval} ${latest.time} sudah pernah dikirim.`);
+        continue;
+      }
 
-    const signalAge = now - (latest.time + INTERVAL_SECONDS);
-    if (signalAge > 20 * 60) {
+      const signalAge = now - (latest.time + intervalSeconds);
+      if (signalAge > 20 * 60) {
+        await saveNotifiedTime(latest.time, stateFile);
+        console.log(`Sinyal ${symbol} ${interval} ${latest.time} terlalu lama (${signalAge}s); dilewati.`);
+        continue;
+      }
+
+      const credentials = JSON.parse(SERVICE_ACCOUNT);
+      const app = getApps()[0] || initializeApp({ credential: cert(credentials), projectId: credentials.project_id });
+      const number = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
+      const title = `BeduFX · ${latest.side} ${symbol}`;
+      const body = `${interval} · Harga ${number(latest.close)} · SL ${number(latest.stop)} · TP ${number(latest.target)}`;
+      await getMessaging(app).send({
+        token: DEVICE_TOKEN,
+        notification: { title, body },
+        data: { symbol, interval, side: latest.side, signalTime: String(latest.time) },
+        android: { priority: 'high', notification: { channelId: 'default' } },
+      });
       await saveNotifiedTime(latest.time, stateFile);
-      console.log(`Sinyal ${symbol} ${latest.time} terlalu lama (${signalAge}s); dilewati.`);
-      continue;
+      console.log(`Push terkirim: ${title} — ${body}`);
     }
-
-    const credentials = JSON.parse(SERVICE_ACCOUNT);
-    const app = getApps()[0] || initializeApp({ credential: cert(credentials), projectId: credentials.project_id });
-    const number = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
-    const title = `BeduFX · ${latest.side} ${symbol}`;
-    const body = `${INTERVAL} · Harga ${number(latest.close)} · SL ${number(latest.stop)} · TP ${number(latest.target)}`;
-    await getMessaging(app).send({
-      token: DEVICE_TOKEN,
-      notification: { title, body },
-      data: { symbol, interval: INTERVAL, side: latest.side, signalTime: String(latest.time) },
-      android: { priority: 'high', notification: { channelId: 'default' } },
-    });
-    await saveNotifiedTime(latest.time, stateFile);
-    console.log(`Push terkirim: ${title} — ${body}`);
   }
 }
 
