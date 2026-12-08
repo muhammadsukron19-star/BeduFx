@@ -2,6 +2,7 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import myIndicator from '../indicators/my-indicator.mjs';
 
 const API_KEY = process.env.TWELVE_DATA_API_KEY;
 const SERVICE_ACCOUNT = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -13,9 +14,11 @@ const INTERVALS = [...new Set((process.env.SIGNAL_INTERVALS || '5min,15min')
   .split(',').map(interval => interval.trim()).filter(Boolean))];
 const STATE_DIR = process.env.SIGNAL_STATE_DIR || '.github/bedufx-signal-state';
 const INTERVAL_SECONDS = { '1min': 60, '5min': 300, '15min': 900 };
+const USER_INDICATOR_DEFINITIONS = JSON.parse(await readFile(new URL('../indicators/my-indicator-inputs.json', import.meta.url), 'utf8'));
+const USER_INDICATOR_INPUTS = Object.fromEntries(USER_INDICATOR_DEFINITIONS.map(definition => [definition.id, definition.defval]));
 
-function stateFileFor(symbol, interval) {
-  const stateId = `${symbol}_${interval}`.replace(/[^A-Z0-9_-]/gi, '_').toUpperCase();
+function stateFileFor(symbol, interval, strategy) {
+  const stateId = `${symbol}_${interval}_${strategy}`.replace(/[^A-Z0-9_-]/gi, '_').toUpperCase();
   return join(STATE_DIR, `${stateId}.txt`);
 }
 
@@ -125,6 +128,20 @@ function findSignals(bars, higherTimeframe) {
   return signals;
 }
 
+function findMyIndicatorSignals(bars) {
+  const data = bars.map(bar => ({ timestamp: bar.time * 1000, open: bar.open, high: bar.high, low: bar.low, close: bar.close }));
+  if (data.length) data.push({ ...data.at(-1) });
+  const result = { extendData: { inputs: USER_INDICATOR_INPUTS } };
+  myIndicator.calc(data, result);
+  return (result._ob?.sigs || []).map(signal => ({
+    time: Math.floor(signal.confirmedTime / 1000),
+    signalTime: Math.floor(signal.t / 1000),
+    side: signal.buy ? 'BUY' : 'SELL',
+    close: signal.cl,
+    strategy: signal.sr ? 'My Indicator S&R' : 'My Indicator OB',
+  })).sort((a, b) => a.time - b.time);
+}
+
 async function lastNotifiedTime(stateFile) {
   try {
     const value = await readFile(stateFile, 'utf8');
@@ -140,6 +157,40 @@ async function saveNotifiedTime(time, stateFile) {
   await writeFile(stateFile, `${time}\n`, 'utf8');
 }
 
+async function notifyIfFresh({ now, symbol, interval, intervalSeconds, latest, strategy }) {
+  const stateFile = stateFileFor(symbol, interval, strategy);
+  const eventTime = latest.time;
+  const lastSent = await lastNotifiedTime(stateFile);
+  if (lastSent && eventTime <= lastSent) {
+    console.log(`Sinyal terakhir ${symbol} ${interval} ${strategy} ${eventTime} sudah pernah dikirim.`);
+    return;
+  }
+
+  const signalAge = now - (eventTime + intervalSeconds);
+  if (signalAge > 20 * 60) {
+    await saveNotifiedTime(eventTime, stateFile);
+    console.log(`Sinyal ${symbol} ${interval} ${strategy} ${eventTime} terlalu lama (${signalAge}s); dilewati.`);
+    return;
+  }
+
+  const credentials = JSON.parse(SERVICE_ACCOUNT);
+  const app = getApps()[0] || initializeApp({ credential: cert(credentials), projectId: credentials.project_id });
+  const number = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
+  const title = `BeduFX · ${latest.side} ${symbol}`;
+  const category = latest.strategy ? `${latest.strategy} · ` : '';
+  const levels = Number.isFinite(latest.stop) && Number.isFinite(latest.target)
+    ? ` · SL ${number(latest.stop)} · TP ${number(latest.target)}` : '';
+  const body = `${category}${interval} · Harga ${number(latest.close)}${levels}`;
+  await getMessaging(app).send({
+    token: DEVICE_TOKEN,
+    notification: { title, body },
+    data: { symbol, interval, side: latest.side, strategy, signalTime: String(latest.signalTime ?? eventTime) },
+    android: { priority: 'high', notification: { channelId: 'default' } },
+  });
+  await saveNotifiedTime(eventTime, stateFile);
+  console.log(`Push terkirim: ${title} — ${body}`);
+}
+
 async function main() {
   if (TEST_PUSH) {
     await sendTestPush();
@@ -150,46 +201,21 @@ async function main() {
   for (const symbol of SYMBOLS) {
     for (const interval of INTERVALS) {
       const intervalSeconds = INTERVAL_SECONDS[interval];
-      const stateFile = stateFileFor(symbol, interval);
       const bars = (await fetchBars(symbol, interval)).filter(bar => bar.time + intervalSeconds <= now);
       if (bars.length < 20) throw new Error(`Data candle selesai untuk ${symbol} ${interval} dari Twelve Data belum cukup.`);
+
       const signals = findSignals(bars, hourlyBars(bars));
       const latest = signals.at(-1);
-      if (!latest) {
-        console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval}.`);
-        continue;
-      }
+      if (!latest) console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval}.`);
+      else await notifyIfFresh({ now, symbol, interval, intervalSeconds, latest, strategy: 'CRT_SMC' });
 
-      const lastSent = await lastNotifiedTime(stateFile);
-      if (lastSent && latest.time <= lastSent) {
-        console.log(`Sinyal terakhir ${symbol} ${interval} ${latest.time} sudah pernah dikirim.`);
-        continue;
-      }
-
-      const signalAge = now - (latest.time + intervalSeconds);
-      if (signalAge > 20 * 60) {
-        await saveNotifiedTime(latest.time, stateFile);
-        console.log(`Sinyal ${symbol} ${interval} ${latest.time} terlalu lama (${signalAge}s); dilewati.`);
-        continue;
-      }
-
-      const credentials = JSON.parse(SERVICE_ACCOUNT);
-      const app = getApps()[0] || initializeApp({ credential: cert(credentials), projectId: credentials.project_id });
-      const number = value => Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
-      const title = `BeduFX · ${latest.side} ${symbol}`;
-      const body = `${interval} · Harga ${number(latest.close)} · SL ${number(latest.stop)} · TP ${number(latest.target)}`;
-      await getMessaging(app).send({
-        token: DEVICE_TOKEN,
-        notification: { title, body },
-        data: { symbol, interval, side: latest.side, signalTime: String(latest.time) },
-        android: { priority: 'high', notification: { channelId: 'default' } },
-      });
-      await saveNotifiedTime(latest.time, stateFile);
-      console.log(`Push terkirim: ${title} — ${body}`);
+      const userSignals = findMyIndicatorSignals(bars);
+      const latestUserSignal = userSignals.at(-1);
+      if (!latestUserSignal) console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval} My Indicator.`);
+      else await notifyIfFresh({ now, symbol, interval, intervalSeconds, latest: latestUserSignal, strategy: 'MY_INDICATOR' });
     }
   }
 }
-
 main().catch(error => {
   console.error(error.message || error);
   process.exitCode = 1;
