@@ -30,6 +30,8 @@ Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy deng
 - MSS menggunakan close yang melewati high/low lima candle sebelumnya. Setup berakhir setelah 12 candle.
 - Stop memakai low/high sweep dengan buffer 0,10 ATR(14). Target memakai sisi CRT seberang. Garis SL/TP ditampilkan selama 20 candle.
 - Marker sinyal hanya dihitung pada candle selesai. Chart menghilangkan candle terakhir yang masih terbentuk dari kalkulasi sinyal.
+- Pilihan indikator menyediakan **CRT SMC** dan **My Indicator · OB + S&R**. Pengaturan indikator My Indicator dapat diubah lewat tombol **⚙ Atur** dan tersimpan lokal di browser/perangkat.
+- My Indicator menggambar zona Supply/Demand, level Support/Resistance, panah Buy/Sell, serta panel bias HTF. Sinyal OB/S&R dikirim oleh pemantau Firebase/GitHub Actions dengan deduplikasi terpisah dari CRT SMC.
 
 ## Sumber dan batasan data
 
@@ -46,6 +48,7 @@ Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy deng
 - `index.html` — struktur dashboard dan pengaturan koneksi
 - `style.css` — tampilan responsif
 - `app.js` — koneksi provider, chart, indikator CRT/SMC, dan antarmuka
+- `indicators/my-indicator.mjs` dan `indicators/my-indicator-inputs.json` — algoritma serta pengaturan indikator OB + S&R
 - `CRT_SMC_XAUUSD.pine` — sumber logika indikator asli
 - `server.js` — server lokal sederhana
 
@@ -64,7 +67,7 @@ APK dibuat oleh GitHub Actions melalui `.github/workflows/android-apk.yml`. Untu
 
 ### Pemantau gratis
 
-Workflow `.github/workflows/signal-monitor.yml` hanya memeriksa sinyal `XAU/USD` pada timeframe `5min` dan `15min` setiap lima menit, lalu mengirim notifikasi melalui FCM.
+Workflow `.github/workflows/signal-monitor.yml` memeriksa sinyal CRT SMC dan My Indicator pada `XAU/USD`, timeframe `5min` dan `15min`, setiap lima menit, lalu mengirim notifikasi melalui FCM.
 
 Jadwal GitHub Actions dapat terlambat ketika layanan sedang sibuk, sehingga pengiriman tidak real-time atau dijamin tepat waktu. Satu simbol pada dua timeframe setiap lima menit memakai sekitar 576 kredit API per hari (dua permintaan per pemeriksaan), di bawah batas Basic gratis Twelve Data sebesar 800 kredit per hari. Pemakaian dashboard BeduFX dan permintaan lain dengan API key yang sama ikut memakai kuota tersebut. Pastikan repository Actions secrets berisi nilai di atas sebelum mengharapkan push.
 
