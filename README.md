@@ -31,7 +31,8 @@ Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy deng
 - Stop memakai low/high sweep dengan buffer 0,10 ATR(14). Target memakai sisi CRT seberang. Garis SL/TP ditampilkan selama 20 candle.
 - Marker sinyal hanya dihitung pada candle selesai. Chart menghilangkan candle terakhir yang masih terbentuk dari kalkulasi sinyal.
 - Pilihan indikator menyediakan **CRT SMC** dan **My Indicator · OB + S&R**. Pengaturan indikator My Indicator dapat diubah lewat tombol **⚙ Atur** dan tersimpan lokal di browser/perangkat.
-- My Indicator menggambar zona Supply/Demand, level Support/Resistance, panah Buy/Sell, serta panel bias HTF. Sinyal OB/S&R dikirim oleh pemantau Firebase/GitHub Actions dengan deduplikasi terpisah dari CRT SMC.
+- My Indicator menggambar zona Supply/Demand, level Support/Resistance, panah Buy/Sell, serta panel bias HTF. Saat dipilih, chart memuat riwayat sebanyak nilai `Lookback` (default 1.500 candle) agar zona historis lebih lengkap. Jumlah panggilan Twelve Data tidak bertambah.
+- Sinyal OB/S&R dikirim oleh pemantau Firebase/GitHub Actions dengan deduplikasi terpisah dari CRT SMC.
 
 ## Sumber dan batasan data
 
