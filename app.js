@@ -1,3 +1,5 @@
+import myIndicator from './indicators/my-indicator.mjs';
+import myIndicatorDefinitions from './indicators/my-indicator-inputs.json';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 
@@ -16,7 +18,9 @@ import { PushNotifications } from '@capacitor/push-notifications';
     {symbol:'BTC/USD', name:'Bitcoin / U.S. Dollar', icon:'₿', cls:'btcflag', precision:2},
   ];
   const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
-  const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', pushToken:localStorage.getItem('bedufx.fcm.token')||'', pushListeners:false, socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, loadId:0, toastTimer:null};
+  const defaultMyIndicatorInputs=Object.fromEntries(myIndicatorDefinitions.map(item=>[item.id,item.defval]));
+  let savedMyIndicatorInputs={};try{savedMyIndicatorInputs=JSON.parse(localStorage.getItem('bedufx.my-indicator.inputs')||'{}')}catch{}
+  const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', pushToken:localStorage.getItem('bedufx.fcm.token')||'', pushListeners:false, socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', indicator:localStorage.getItem('bedufx.indicator')||'crt', indicatorInputs:{...defaultMyIndicatorInputs,...savedMyIndicatorInputs}, quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, userIndicatorResults:null, loadId:0, toastTimer:null};
   const $ = id => document.getElementById(id);
   const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);
   const fmt = (n, places=2) => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places}) : '—';
@@ -47,7 +51,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
     }catch(error){state.pushListeners=false;toast(`Push belum siap: ${error.message||'lengkapi konfigurasi Firebase'}`)}
   }
   async function copyPushToken(){if(!state.pushToken)return;try{await navigator.clipboard.writeText(state.pushToken)}catch{const input=$('pushTokenValue');input.focus();input.select();document.execCommand('copy')}toast('Token FCM disalin. Tambahkan ke GitHub Actions secret FCM_DEVICE_TOKEN.')}
-  function sendSignalAlert(marker,bar){const side=marker.shape==='arrowUp'?'BUY':'SELL',value=price(state.active,bar.close),message=`Sinyal ${side} ${state.active} · ${value}`;toast(message);if('Notification'in window&&Notification.permission==='granted'){try{new Notification(`BeduFX · ${side} ${state.active}`,{body:`Harga sinyal: ${value}`})}catch{}}}
+  function sendSignalAlert(marker,bar,source='CRT SMC'){const side=marker.shape==='arrowUp'?'BUY':'SELL',value=price(state.active,bar.close),message=`${source} · ${side} ${state.active} · ${value}`;toast(message);if('Notification'in window&&Notification.permission==='granted'){try{new Notification(`BeduFX · ${side} ${state.active}`,{body:`${source} · Harga sinyal: ${value}`})}catch{}}}
   function showModal(){$('settingsModal').hidden=false;$('settingsError').textContent='';$('apiKey').value=state.key;setTimeout(()=>$('apiKey').focus(),40)}
   function closeModal(){$('settingsModal').hidden=true}
   function modalError(message){$('settingsError').textContent=message}
@@ -66,6 +70,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
     state.stopLine=state.chart.addLineSeries({color:'#ef5350',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
     state.targetLine=state.chart.addLineSeries({color:'#45c6d5',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
     state.chart.subscribeCrosshairMove(param=>{if(!param.time)return;const bar=param.seriesData.get(state.candles);if(bar)showOhlc(bar)});
+    state.chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{if(state.indicator==='user')drawMyIndicator()});
     new ResizeObserver(()=>{if(state.chart)state.chart.applyOptions({width:host.clientWidth,height:host.clientHeight})}).observe(host);
   }
   function showOhlc(bar){$('chartChange').textContent=`O ${fmt(bar.open,2)}  H ${fmt(bar.high,2)}  L ${fmt(bar.low,2)}  C ${fmt(bar.close,2)}`}
@@ -96,9 +101,37 @@ import { PushNotifications } from '@capacitor/push-notifications';
     }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('candleTime').textContent='Data candle tidak tersedia';}
   }
 
+  function drawMyIndicator(){
+    const canvas=$('myIndicatorOverlay'),host=$('priceChart');if(!canvas||!host)return;
+    const width=host.clientWidth,height=host.clientHeight,dpr=window.devicePixelRatio||1;
+    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);canvas.style.width=`${width}px`;canvas.style.height=`${height}px`;
+    const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
+    if(state.indicator!=='user'||!state.userIndicatorResults||!state.bars.length||!state.chart)return;
+    const timeScale=state.chart.timeScale();const bars=state.bars;const center=i=>{const bar=bars[i];return bar?timeScale.timeToCoordinate(bar.time):null};
+    const step=Math.abs((center(bars.length-1)??width)-(center(Math.max(0,bars.length-2))??(width-6)))||6;
+    const xAxis={convertToPixel:i=>{const clamped=Math.max(0,Math.min(bars.length-1,i));const x=center(clamped);return x==null?width+(i-bars.length+1)*step:x+(i-clamped)*step}};
+    const range=timeScale.getVisibleLogicalRange();const barSpacing=state.chart.timeScale().options().barSpacing||step;
+    const axisChart={getVisibleRange:()=>range?{from:range.from,to:range.to}:null,getBarSpace:()=>({halfBar:barSpacing/2,gapBar:barSpacing})};
+    myIndicator.draw({ctx,xAxis,yAxis:{convertToPixel:value=>state.candles.priceToCoordinate(value)},indicator:state.userIndicatorResults,chart:axisChart,visibleRange:axisChart.getVisibleRange(),barSpace:axisChart.getBarSpace()});
+  }
+  function renderMyIndicator(alertNew=false){
+    const data=state.bars.map(bar=>({timestamp:bar.time*1000,open:bar.open,high:bar.high,low:bar.low,close:bar.close}));
+    if(state.liveBarTime===null&&data.length)data.push({...data.at(-1)});
+    const result={extendData:{inputs:state.indicatorInputs}};const rows=myIndicator.calc(data,result);state.userIndicatorResults=result;
+    state.rangeHigh.setData([]);state.rangeLow.setData([]);state.stopLine.setData([]);state.targetLine.setData([]);state.candles.setMarkers([]);
+    state.latestSignalIndex=result._ob?.sigs?.reduce((latest,signal)=>Math.max(latest,signal.i),-1)??-1;drawMyIndicator();
+    const liveIndex=state.liveBarTime===null?-1:state.bars.findIndex(bar=>bar.time===state.liveBarTime);const confirmedCount=liveIndex<0?state.bars.length:liveIndex;const lastClosed=confirmedCount?state.bars[confirmedCount-1]:null;
+    if(alertNew&&lastClosed&&lastClosed.time>(state.signalAlertBaseline??Infinity)){
+      const row=rows[confirmedCount-1];const signals=[['alOBBuy','BUY','OB'],['alOBSell','SELL','OB'],['alSRBuy','BUY','S&R'],['alSRSell','SELL','S&R']].filter(([key])=>row&&row[key]>row.alBase);
+      if(signals.length){const [key,side,kind]=signals[0];sendSignalAlert({shape:side==='BUY'?'arrowUp':'arrowDown'},lastClosed,`My Indicator ${kind}`)}
+    }
+    if(lastClosed)state.signalAlertBaseline=lastClosed.time;
+  }
   function atrValues(bars,length=14){const tr=bars.map((b,i)=>i?Math.max(b.high-b.low,Math.abs(b.high-bars[i-1].close),Math.abs(b.low-bars[i-1].close)):b.high-b.low);const out=Array(bars.length).fill(null);if(bars.length<length)return out;let seed=tr.slice(0,length).reduce((a,b)=>a+b,0)/length;out[length-1]=seed;for(let i=length;i<tr.length;i++){seed=(seed*(length-1)+tr[i])/length;out[i]=seed}return out}
   function rangeFor(time){let i=-1;for(let n=0;n<state.htf.length;n++){if(state.htf[n].time<=time)i=n;else break}return i>0?{high:state.htf[i-1].high,low:state.htf[i-1].low}:null}
   function renderIndicator(alertNew=false){
+    if(state.indicator==='user'){renderMyIndicator(alertNew);return}
+    state.userIndicatorResults=null;const overlay=$('myIndicatorOverlay');if(overlay){const ctx=overlay.getContext('2d');ctx.clearRect(0,0,overlay.width,overlay.height)}
     const bars=state.bars;if(!bars.length)return;const atr=atrValues(bars);const highs=[],lows=[],stops=[],targets=[],markers=[];let pendingBull=null,pendingBear=null,lastTrade=null;const liveIndex=state.liveBarTime===null?-1:bars.findIndex(b=>b.time===state.liveBarTime);const confirmedCount=liveIndex<0?bars.length:liveIndex;
     for(let i=0;i<bars.length;i++){
       const b=bars[i],range=rangeFor(b.time);if(range){highs.push({time:b.time,value:range.high});lows.push({time:b.time,value:range.low})}
@@ -137,6 +170,20 @@ import { PushNotifications } from '@capacitor/push-notifications';
     ws.addEventListener('close',()=>{clearInterval(state.heartbeat);if(state.socket!==ws)return;setConnection('','TERPUTUS');$('watchlistStatus').textContent='Quote watchlist terputus. Mencoba kembali…';if(state.key){const delay=Math.min(30000,1500*Math.pow(2,state.reconnect++));state.retry=setTimeout(connect,delay)}});
   }
 
+  function renderIndicatorInputs(){
+    $('indicatorInputs').innerHTML=myIndicatorDefinitions.map(def=>{
+      const value=state.indicatorInputs[def.id]??def.defval;const id=`indicator-input-${def.id}`;
+      if(def.type==='bool')return `<label class="indicator-input toggle-input" for="${id}"><span>${def.name}</span><input id="${id}" data-input-id="${def.id}" type="checkbox" ${value?'checked':''}></label>`;
+      if(def.type==='color')return `<label class="indicator-input color-input" for="${id}"><span>${def.name}</span><input id="${id}" data-input-id="${def.id}" type="color" value="${value}"></label>`;
+      const type=def.type==='int'||def.type==='float'?'number':'text';const step=def.type==='int'?'1':def.type==='float'?'any':null;
+      return `<label class="indicator-input" for="${id}"><span>${def.name}</span><input id="${id}" data-input-id="${def.id}" type="${type}" value="${value}" ${def.min==null?'':`min="${def.min}"`} ${def.max==null?'':`max="${def.max}"`} ${step?`step="${step}"`:''}></label>`;
+    }).join('');
+  }
+  $('indicatorPicker').value=state.indicator==='user'?'user':'crt';$('indicatorLegend').innerHTML=state.indicator==='user'?'My Indicator · OB + S&amp;R':'CRT SMC · <i></i> LIVE';
+  $('indicatorPicker').addEventListener('change',event=>{state.indicator=event.target.value;localStorage.setItem('bedufx.indicator',state.indicator);$('indicatorLegend').innerHTML=state.indicator==='user'?'My Indicator · OB + S&amp;R':'CRT SMC · <i></i> LIVE';state.signalAlertBaseline=state.bars.at(-1)?.time??null;renderIndicator(false)});
+  $('indicatorSettingsOpen').addEventListener('click',()=>{renderIndicatorInputs();$('indicatorSettingsDialog').showModal()});
+  $('indicatorInputs').addEventListener('change',event=>{const input=event.target.closest('[data-input-id]');if(!input)return;const def=myIndicatorDefinitions.find(item=>item.id===input.dataset.inputId);let value=input.type==='checkbox'?input.checked:input.value;if(input.type==='number'&&value!=='')value=def.type==='int'?parseInt(value,10):Number(value);state.indicatorInputs[def.id]=value;localStorage.setItem('bedufx.my-indicator.inputs',JSON.stringify(state.indicatorInputs));if(state.indicator==='user')renderIndicator(false)});
+  $('resetIndicatorInputs').addEventListener('click',()=>{state.indicatorInputs={...defaultMyIndicatorInputs};localStorage.removeItem('bedufx.my-indicator.inputs');renderIndicatorInputs();if(state.indicator==='user')renderIndicator(false)});
   $('connectButton').addEventListener('click',()=>{const key=$('apiKey').value.trim();if(!key){modalError('Masukkan API key Twelve Data terlebih dahulu.');return}state.key=key;localStorage.setItem('atlasfx.twelvedata.key',key);modalError('');closeModal();connect();loadChart();toast('API key tersimpan di browser ini.')});
   $('clearKey').addEventListener('click',()=>{localStorage.removeItem('atlasfx.twelvedata.key');state.key='';state.quotes.clear();if(state.socket)state.socket.close();setConnection('','QUOTE TIDAK AKTIF');$('watchlistStatus').textContent='Hubungkan feed untuk quote dan candle live';$('goldPrice').textContent='—';renderWatchlist();loadChart();toast('API key lokal dihapus.')});
   ['settingsOpen','settingsOpenTop','chartConnect'].forEach(id=>$(id).addEventListener('click',showModal));$('settingsClose').addEventListener('click',closeModal);$('settingsModal').addEventListener('click',event=>{if(event.target===$('settingsModal'))closeModal()});$('toggleKey').addEventListener('click',()=>{$('apiKey').type=$('apiKey').type==='password'?'text':'password'});
