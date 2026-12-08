@@ -1,0 +1,329 @@
+[
+  {
+    "id": "SwingStrength",
+    "name": "OB: Swing strength (bar kiri/kanan)",
+    "type": "int",
+    "defval": 5,
+    "min": 1,
+    "max": 50
+  },
+  {
+    "id": "Lookback",
+    "name": "Lookback (bar)",
+    "type": "int",
+    "defval": 1500,
+    "min": 50,
+    "max": 5000
+  },
+  {
+    "id": "MaxZones",
+    "name": "OB: Maks zona",
+    "type": "int",
+    "defval": 30,
+    "min": 1,
+    "max": 100
+  },
+  {
+    "id": "MaxBreaks",
+    "name": "OB: Hapus zona setelah ditembus N kali",
+    "type": "int",
+    "defval": 3,
+    "min": 1,
+    "max": 10
+  },
+  {
+    "id": "SigFromBroken",
+    "name": "OB: Zona yang pernah tembus tetap boleh beri sinyal",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "ShowOBBuy",
+    "name": "OB: Tampilkan sinyal Buy",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "ShowOBSell",
+    "name": "OB: Tampilkan sinyal Sell",
+    "type": "bool",
+    "defval": false
+  },
+  {
+    "id": "ATR_Period",
+    "name": "ATR period",
+    "type": "int",
+    "defval": 14,
+    "min": 1,
+    "max": 200
+  },
+  {
+    "id": "ImpulseMultiplier",
+    "name": "OB: Impulse x ATR",
+    "type": "float",
+    "defval": 1.0,
+    "min": 0.1,
+    "max": 10
+  },
+  {
+    "id": "SwingZones",
+    "name": "OB: Zona dari swing high/low langsung",
+    "type": "bool",
+    "defval": false
+  },
+  {
+    "id": "OnlyClosedBars",
+    "name": "OB: Hanya bar yang sudah close",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "UseHTFBiasFilter",
+    "name": "OB: Pakai filter bias HTF",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "HTF_Timeframe",
+    "name": "HTF timeframe",
+    "type": "timeframe",
+    "defval": "240"
+  },
+  {
+    "id": "HTF_FastMA",
+    "name": "HTF EMA cepat",
+    "type": "int",
+    "defval": 50,
+    "min": 1,
+    "max": 500
+  },
+  {
+    "id": "HTF_SlowMA",
+    "name": "HTF EMA lambat",
+    "type": "int",
+    "defval": 200,
+    "min": 1,
+    "max": 1000
+  },
+  {
+    "id": "ShowInfoPanel",
+    "name": "Tampilkan panel info",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "ExtendMitigated",
+    "name": "OB: Perpanjang zona yang pernah tembus sampai kanan",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "SR_Enable",
+    "name": "S&R: Aktifkan sinyal",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "SR_ShowZones",
+    "name": "S&R: Tampilkan zona",
+    "type": "bool",
+    "defval": false
+  },
+  {
+    "id": "SR_Lookback",
+    "name": "S&R: Swing lookback (InpLookback)",
+    "type": "int",
+    "defval": 15,
+    "min": 2,
+    "max": 100
+  },
+  {
+    "id": "SR_MaxZones",
+    "name": "S&R: Jumlah zona aktif (InpMaxZones)",
+    "type": "int",
+    "defval": 3,
+    "min": 1,
+    "max": 10
+  },
+  {
+    "id": "SR_ZonePips",
+    "name": "S&R: Tebal zona (pips)",
+    "type": "float",
+    "defval": 12,
+    "min": 0.1,
+    "max": 1000
+  },
+  {
+    "id": "SR_PipSize",
+    "name": "S&R: Nilai 1 pip dalam harga (emas 2 digit = 0.01)",
+    "type": "float",
+    "defval": 0.01,
+    "min": 1E-05,
+    "max": 100
+  },
+  {
+    "id": "SR_UseATRZone",
+    "name": "S&R: Tebal zona pakai ATR (bukan pips)",
+    "type": "bool",
+    "defval": false
+  },
+  {
+    "id": "SR_ZoneATR",
+    "name": "S&R: Tebal zona (x ATR, jika opsi ATR aktif)",
+    "type": "float",
+    "defval": 0.5,
+    "min": 0.05,
+    "max": 5
+  },
+  {
+    "id": "SR_LiveBar",
+    "name": "S&R: Hitung juga bar yang masih berjalan (seperti MT5)",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "UsePinBar",
+    "name": "S&R: Pakai pola Pin Bar",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "UseEngulfing",
+    "name": "S&R: Pakai pola Engulfing",
+    "type": "bool",
+    "defval": true
+  },
+  {
+    "id": "DemandColor",
+    "name": "Warna Demand OB",
+    "type": "color",
+    "defval": "#00FFFF",
+    "tab": "style"
+  },
+  {
+    "id": "SupplyColor",
+    "name": "Warna Supply OB",
+    "type": "color",
+    "defval": "#FFB6C1",
+    "tab": "style"
+  },
+  {
+    "id": "MitigatedColor",
+    "name": "Warna zona OB yang pernah tembus",
+    "type": "color",
+    "defval": "#808080",
+    "tab": "style"
+  },
+  {
+    "id": "BuyColor",
+    "name": "Warna panah Buy (OB)",
+    "type": "color",
+    "defval": "#00FF00",
+    "tab": "style"
+  },
+  {
+    "id": "SellColor",
+    "name": "Warna panah Sell (OB)",
+    "type": "color",
+    "defval": "#FF0000",
+    "tab": "style"
+  },
+  {
+    "id": "SRResColor",
+    "name": "Warna zona Resistance",
+    "type": "color",
+    "defval": "#CD5C5C",
+    "tab": "style"
+  },
+  {
+    "id": "SRSupColor",
+    "name": "Warna zona Support",
+    "type": "color",
+    "defval": "#1E90FF",
+    "tab": "style"
+  },
+  {
+    "id": "SRBuyColor",
+    "name": "Warna panah Buy (S&R)",
+    "type": "color",
+    "defval": "#ADFF2F",
+    "tab": "style"
+  },
+  {
+    "id": "SRSellColor",
+    "name": "Warna panah Sell (S&R)",
+    "type": "color",
+    "defval": "#FF8C00",
+    "tab": "style"
+  },
+  {
+    "id": "OB_FreshOnly",
+    "defval": true,
+    "type": "bool",
+    "name": "OB: Hanya zona baru"
+  },
+  {
+    "type": "int",
+    "name": "OB: Kedalaman sentuh minimum (%)",
+    "min": 0,
+    "max": 100,
+    "id": "OB_MinDepth",
+    "defval": 40
+  },
+  {
+    "id": "OB_SellFilterHTF",
+    "defval": true,
+    "type": "bool",
+    "name": "OB: Filter jual dengan bias HTF"
+  },
+  {
+    "type": "int",
+    "name": "S&R: Batas candle konfirmasi",
+    "min": 1,
+    "max": 30,
+    "id": "SR_MaxWait",
+    "defval": 5
+  },
+  {
+    "type": "float",
+    "name": "S&R: Pembalikan minimum x ATR",
+    "min": 0,
+    "max": 10,
+    "id": "SR_Reversal",
+    "defval": 2
+  },
+  {
+    "type": "int",
+    "name": "S&R: Bar kiri pencarian puncak/lembah",
+    "min": 2,
+    "max": 500,
+    "id": "SR_PivotLeft",
+    "defval": 60
+  },
+  {
+    "id": "SR_NeedPattern",
+    "defval": true,
+    "type": "bool",
+    "name": "S&R: Wajib pola candle"
+  },
+  {
+    "id": "ShowSignalInfo",
+    "defval": true,
+    "type": "bool",
+    "name": "Tampilkan harga dan waktu sinyal"
+  },
+  {
+    "type": "int",
+    "name": "Desimal harga pada label sinyal",
+    "min": 0,
+    "max": 8,
+    "id": "SigPriceDigits",
+    "defval": 2
+  },
+  {
+    "id": "SigTimeOffset",
+    "defval": "",
+    "type": "float",
+    "name": "Offset waktu sinyal dari UTC (kosong = browser)"
+  }
+]
