@@ -59,6 +59,18 @@ import { PushNotifications } from '@capacitor/push-notifications';
   function delta(value,reference){return Number.isFinite(reference)&&reference!==0?(value-reference)/reference*100:null}
   function changeClass(value){return value>0?'up':value<0?'down':'neutral'}
   function renderChange(node,value){node.className='change '+(value===null?'neutral':changeClass(value));node.textContent=value===null?'Menunggu data feed':`${value>0?'▲ ':value<0?'▼ ':'• '}${Math.abs(value).toFixed(2)}%`}
+  function renderIndicatorSummary({title,bias,ob,sr,signal}){
+    const panel=$('indicatorSummary');if(!panel)return;
+    $('summaryIndicatorTitle').textContent=title;
+    $('summaryInterval').textContent=intervalLabel();
+    $('summaryBias').textContent=bias||'—';
+    $('summaryBias').className=bias==='BULLISH'?'summary-bullish':bias==='BEARISH'?'summary-bearish':'';
+    $('summaryOb').textContent=ob??'—';
+    $('summarySr').textContent=sr??'—';
+    $('summaryLastSignal').textContent=signal?`${signal.side} · ${signal.kind}`:'Belum ada sinyal';
+    $('summaryLastSignal').className=signal?(signal.side==='BUY'?'summary-bullish':'summary-bearish'):'';
+    $('summarySignalMeta').textContent=signal?`${state.active} · ${new Date(signal.time).toLocaleString('id-ID',{timeZone:'Asia/Makassar',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} WITA`:`${state.active} · ${intervalLabel()}`;
+  }
 
   function initChart(){
     const lib=window.LightweightCharts;if(!lib){$('chartEmptyText').textContent='Library chart tidak termuat. Periksa koneksi internet lalu muat ulang halaman.';return}
@@ -92,7 +104,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
   }
   function setChartEmpty(show,text){$('chartEmpty').hidden=!show;if(text)$('chartEmptyText').textContent=text}
   async function loadChart(){
-    const id=++state.loadId;const sym=state.active;state.bars=[];state.htf=[];state.liveBarTime=null;state.signalAlertBaseline=null;setChartEmpty(true,state.key?'Memuat candle historis Twelve Data…':'Hubungkan Twelve Data untuk memuat candle historis dan harga live.');
+    const id=++state.loadId;const sym=state.active;state.bars=[];state.htf=[];state.liveBarTime=null;state.signalAlertBaseline=null;renderIndicatorSummary({title:state.indicator==='user'?'My Indicator · OB + S&R':'CRT SMC',bias:'—',ob:'—',sr:'—',signal:null});$('summarySignalMeta').textContent=state.key?'Memuat data indikator…':`Hubungkan feed · ${state.active} · ${intervalLabel()}`;setChartEmpty(true,state.key?'Memuat candle historis Twelve Data…':'Hubungkan Twelve Data untuk memuat candle historis dan harga live.');
     if(!state.chart)return;
     [state.candles,state.closeLine,state.rangeHigh,state.rangeLow,state.stopLine,state.targetLine].forEach(s=>s.setData([]));state.candles.setMarkers([]);
     if(!state.key)return;
@@ -101,7 +113,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
       state.bars=bars;state.htf=parent;const sec=spec.seconds;const now=Math.floor(Date.now()/1000);const last=state.bars.at(-1);if(last&&last.time+sec>now)state.bars.pop();
       if(!state.bars.length)throw new Error('Belum ada candle untuk instrumen dan timeframe ini.');
       state.candles.setData(state.bars);state.closeLine.setData(state.bars.map(b=>({time:b.time,value:b.close})));setChartEmpty(false);renderIndicator();state.signalAlertBaseline=state.bars.at(-1)?.time??null;updateHeader();const signalIndex=state.latestSignalIndex>=0?state.latestSignalIndex:state.bars.length-1;const visibleEnd=Math.min(state.bars.length+5,signalIndex+6);const visibleStart=Math.max(0,signalIndex-34);state.chart.timeScale().setVisibleLogicalRange({from:visibleStart,to:visibleEnd});$('candleTime').textContent=`${Math.min(35,state.bars.length)} candle · ${intervalLabel()} · WITA`;
-    }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('candleTime').textContent='Data candle tidak tersedia';}
+    }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('summarySignalMeta').textContent=`Data indikator belum tersedia · ${intervalLabel()}`;$('candleTime').textContent='Data candle tidak tersedia';}
   }
 
   function scheduleMyIndicatorDraw(){if(indicatorDrawPending)return;indicatorDrawPending=true;requestAnimationFrame(()=>{indicatorDrawPending=false;if(state.indicator==='user')drawMyIndicator()})}
@@ -116,14 +128,20 @@ import { PushNotifications } from '@capacitor/push-notifications';
     const xAxis={convertToPixel:i=>{const clamped=Math.max(0,Math.min(bars.length-1,i));const x=center(clamped);return x==null?width+(i-bars.length+1)*step:x+(i-clamped)*step}};
     const range=timeScale.getVisibleLogicalRange();const barSpacing=state.chart.timeScale().options().barSpacing||step;
     const axisChart={getVisibleRange:()=>range?{from:range.from,to:range.to}:null,getBarSpace:()=>({halfBar:barSpacing/2,gapBar:barSpacing})};
-    myIndicator.draw({ctx,xAxis,yAxis:{convertToPixel:value=>state.candles.priceToCoordinate(value)},indicator:state.userIndicatorResults,chart:axisChart,visibleRange:axisChart.getVisibleRange(),barSpace:axisChart.getBarSpace()});
+    const drawResults={...state.userIndicatorResults,extendData:{...(state.userIndicatorResults.extendData||{}),inputs:{...state.indicatorInputs,ShowInfoPanel:false}}};
+    myIndicator.draw({ctx,xAxis,yAxis:{convertToPixel:value=>state.candles.priceToCoordinate(value)},indicator:drawResults,chart:axisChart,visibleRange:axisChart.getVisibleRange(),barSpace:axisChart.getBarSpace()});
   }
   function renderMyIndicator(alertNew=false){
     const data=state.bars.map(bar=>({timestamp:bar.time*1000,open:bar.open,high:bar.high,low:bar.low,close:bar.close}));
     if(state.liveBarTime===null&&data.length)data.push({...data.at(-1)});
     const result={extendData:{inputs:state.indicatorInputs}};const rows=myIndicator.calc(data,result);state.userIndicatorResults=result;
     state.rangeHigh.setData([]);state.rangeLow.setData([]);state.stopLine.setData([]);state.targetLine.setData([]);state.candles.setMarkers([]);
-    state.latestSignalIndex=result._ob?.sigs?.reduce((latest,signal)=>Math.max(latest,signal.i),-1)??-1;drawMyIndicator();
+    const ob=result._ob||{},zones=ob.zones||[],signals=[...(ob.sigs||[])].sort((a,b)=>(b.confirmedTime??b.t)-(a.confirmedTime??a.t));
+    const latest=signals[0],signal=latest?{side:latest.buy?'BUY':'SELL',kind:latest.sr?'S&R':'OB',time:latest.confirmedTime??latest.t}:null;
+    const bias=ob.bias===1?'BULLISH':ob.bias===-1?'BEARISH':'NEUTRAL';
+    const broken=zones.filter(zone=>(zone.breaks||0)>0).length;
+    renderIndicatorSummary({title:'My Indicator · OB + S&R',bias,ob:`${zones.length} aktif · ${broken} pernah tembus`,sr:`S ${ob.srSup?.length||0} · R ${ob.srRes?.length||0}`,signal});
+    state.latestSignalIndex=ob.sigs?.reduce((latestIndex,item)=>Math.max(latestIndex,item.i),-1)??-1;drawMyIndicator();
     const liveIndex=state.liveBarTime===null?-1:state.bars.findIndex(bar=>bar.time===state.liveBarTime);const confirmedCount=liveIndex<0?state.bars.length:liveIndex;const lastClosed=confirmedCount?state.bars[confirmedCount-1]:null;
     if(alertNew&&lastClosed&&lastClosed.time>(state.signalAlertBaseline??Infinity)){
       const row=rows[confirmedCount-1];const signals=[['alOBBuy','BUY','OB'],['alOBSell','SELL','OB'],['alSRBuy','BUY','S&R'],['alSRSell','SELL','S&R']].filter(([key])=>row&&row[key]>row.alBase);
@@ -150,7 +168,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
       if(sell&&!buy){lastTrade={index:i,stop:pendingBear.high+(pendingBear.atr||0)*.1,target:pendingBear.target,side:'sell'};markers.push({time:b.time,position:'aboveBar',color:'#fa7883',shape:'arrowDown',text:`SELL ${price(state.active,b.close)}`});pendingBear=null}
       if(lastTrade&&i-lastTrade.index<=20){stops.push({time:b.time,value:lastTrade.stop});targets.push({time:b.time,value:lastTrade.target})}else{stops.push({time:b.time});targets.push({time:b.time})}
     }
-    state.rangeHigh.setData(highs);state.rangeLow.setData(lows);state.stopLine.setData(stops);state.targetLine.setData(targets);state.candles.setMarkers(markers);state.latestSignalIndex=markers.length?bars.findIndex(b=>b.time===markers[markers.length-1].time):-1;const lastClosed=confirmedCount?bars[confirmedCount-1]:null,lastMarker=markers.at(-1);if(alertNew&&lastMarker&&lastClosed&&lastMarker.time>(state.signalAlertBaseline??Infinity)&&lastMarker.time===lastClosed.time){const signalBar=bars.find(b=>b.time===lastMarker.time);if(signalBar)sendSignalAlert(lastMarker,signalBar)}if(lastClosed)state.signalAlertBaseline=lastClosed.time;
+    state.rangeHigh.setData(highs);state.rangeLow.setData(lows);state.stopLine.setData(stops);state.targetLine.setData(targets);state.candles.setMarkers(markers);state.latestSignalIndex=markers.length?bars.findIndex(b=>b.time===markers[markers.length-1].time):-1;const lastClosed=confirmedCount?bars[confirmedCount-1]:null,lastMarker=markers.at(-1);const lastSignalBar=lastMarker?bars.find(b=>b.time===lastMarker.time):null;renderIndicatorSummary({title:'CRT SMC',bias:'—',ob:'—',sr:'—',signal:lastMarker&&lastSignalBar?{side:lastMarker.shape==='arrowUp'?'BUY':'SELL',kind:'CRT',time:lastMarker.time*1000}:null});if(alertNew&&lastMarker&&lastClosed&&lastMarker.time>(state.signalAlertBaseline??Infinity)&&lastMarker.time===lastClosed.time){if(lastSignalBar)sendSignalAlert(lastMarker,lastClosed)}if(lastClosed)state.signalAlertBaseline=lastClosed.time;
   }
   function updateHeader(){const q=state.quotes.get(state.active);const bar=state.bars.at(-1);const value=q?.price??bar?.close;if(Number.isFinite(value))$('chartPrice').textContent=price(state.active,value);if(q){const move=delta(q.price,q.reference);$('chartChange').textContent=move===null?'LIVE':`${move>=0?'+':''}${move.toFixed(2)}% · LIVE`;$('chartChange').className='delayed-note '+changeClass(move)}else if(bar){$('chartChange').textContent=`${intervalLabel()} · ${new Date(bar.time*1000).toLocaleTimeString('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit'})} WITA`;$('chartChange').className='delayed-note'}}
   function onLivePrice(symbol,quote){
