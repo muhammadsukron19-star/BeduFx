@@ -54,7 +54,7 @@ function barsFrom(values) {
 
 async function fetchBars(symbol, interval) {
   const url = new URL('https://api.twelvedata.com/time_series');
-  url.search = new URLSearchParams({ symbol, interval, outputsize: '500', timezone: 'UTC', apikey: API_KEY });
+  url.search = new URLSearchParams({ symbol, interval, outputsize: '1500', timezone: 'UTC', apikey: API_KEY });
   const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
   const data = await response.json();
   if (!response.ok || data.status === 'error' || !data.values) throw new Error(data.message || `Twelve Data HTTP ${response.status}`);
