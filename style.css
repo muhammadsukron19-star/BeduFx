@@ -60,3 +60,19 @@
 .indicator-settings-dialog footer{border-top:1px solid var(--line);border-bottom:0;margin-top:auto}
 @media(max-width:600px){.indicator-inputs{grid-template-columns:1fr;padding-inline:16px}.indicator-settings-dialog header,.indicator-settings-dialog footer{padding:14px 16px}.indicator-picker{max-width:128px}.indicator-picker-label{display:none}}
 @media(max-width:380px){.topbar{padding:0 10px}.top-actions{gap:5px}.top-actions #settingsOpenTop{width:38px;padding:0;font-size:0}.top-actions #settingsOpenTop::after{content:'＋';font:15px var(--mono)}.watchlist-toggle{width:38px;min-width:38px;padding:0!important;font-size:0!important}.watchlist-toggle::first-letter{font-size:14px}.welcome-row h1{font-size:17px}.local-clock{font-size:7px}.stat-card{flex-basis:82vw}}
+
+.indicator-summary{margin:0 0 14px;padding:14px 16px}
+.indicator-summary-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.indicator-summary-heading .eyebrow{margin:0 0 4px}
+.indicator-summary-heading>div>strong{font:600 11px var(--display);color:#dce0e8}
+.summary-timeframe{padding:5px 8px;border:1px solid #463a26;border-radius:4px;background:#282319;color:var(--gold);font:9px var(--mono)}
+.indicator-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.indicator-summary-grid article{display:flex;flex-direction:column;justify-content:center;gap:7px;min-width:0;min-height:57px;padding:9px 10px;border:1px solid var(--line);border-radius:5px;background:#151922}
+.indicator-summary-grid small{color:#77808f;font:8px var(--mono);letter-spacing:.45px}
+.indicator-summary-grid article strong{overflow-wrap:anywhere;color:#dfe3eb;font:600 11px var(--mono)}
+.indicator-summary-grid .summary-last-signal{background:#191a1c;border-color:#38332a}
+.indicator-summary-grid article .summary-bullish{color:#63d99b}
+.indicator-summary-grid article .summary-bearish{color:#f27d87}
+.indicator-summary-grid article span{color:#7e8592;font:8px var(--mono);line-height:1.4}
+.stats-grid{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){.indicator-summary{margin-bottom:10px;padding:12px}.indicator-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.indicator-summary-grid article{min-height:54px;padding:8px}.indicator-summary-grid small{font-size:7px}.indicator-summary-grid article strong{font-size:10px}.stats-grid{display:flex}.stats-grid .stat-card{flex-basis:100%;min-height:105px}}
