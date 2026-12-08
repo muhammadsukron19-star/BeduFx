@@ -20,6 +20,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
   const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
   const defaultMyIndicatorInputs=Object.fromEntries(myIndicatorDefinitions.map(item=>[item.id,item.defval]));
   let savedMyIndicatorInputs={};try{savedMyIndicatorInputs=JSON.parse(localStorage.getItem('bedufx.my-indicator.inputs')||'{}')}catch{}
+  let indicatorDrawPending=false;
   const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', pushToken:localStorage.getItem('bedufx.fcm.token')||'', pushListeners:false, socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', indicator:localStorage.getItem('bedufx.indicator')||'crt', indicatorInputs:{...defaultMyIndicatorInputs,...savedMyIndicatorInputs}, quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, userIndicatorResults:null, loadId:0, toastTimer:null};
   const $ = id => document.getElementById(id);
   const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);
@@ -69,9 +70,11 @@ import { PushNotifications } from '@capacitor/push-notifications';
     state.rangeLow=state.chart.addLineSeries({color:'rgba(38,166,154,.78)',lineWidth:1,lineStyle:2,lineType:lib.LineType.WithSteps,priceLineVisible:false,lastValueVisible:false});
     state.stopLine=state.chart.addLineSeries({color:'#ef5350',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
     state.targetLine=state.chart.addLineSeries({color:'#45c6d5',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
-    state.chart.subscribeCrosshairMove(param=>{if(!param.time)return;const bar=param.seriesData.get(state.candles);if(bar)showOhlc(bar)});
-    state.chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{if(state.indicator==='user')drawMyIndicator()});
-    new ResizeObserver(()=>{if(state.chart)state.chart.applyOptions({width:host.clientWidth,height:host.clientHeight})}).observe(host);
+    state.chart.subscribeCrosshairMove(param=>{if(param.time){const bar=param.seriesData.get(state.candles);if(bar)showOhlc(bar)}scheduleMyIndicatorDraw()});
+    state.chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleMyIndicatorDraw);
+    state.chart.timeScale().subscribeVisibleTimeRangeChange(scheduleMyIndicatorDraw);
+    for(const event of ['pointermove','pointerup','wheel','touchmove','touchend'])host.addEventListener(event,scheduleMyIndicatorDraw,{passive:true});
+    new ResizeObserver(()=>{if(state.chart)state.chart.applyOptions({width:host.clientWidth,height:host.clientHeight});scheduleMyIndicatorDraw()}).observe(host);
   }
   function showOhlc(bar){$('chartChange').textContent=`O ${fmt(bar.open,2)}  H ${fmt(bar.high,2)}  L ${fmt(bar.low,2)}  C ${fmt(bar.close,2)}`}
   function intervalSpec(interval){
@@ -101,6 +104,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
     }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('candleTime').textContent='Data candle tidak tersedia';}
   }
 
+  function scheduleMyIndicatorDraw(){if(indicatorDrawPending)return;indicatorDrawPending=true;requestAnimationFrame(()=>{indicatorDrawPending=false;if(state.indicator==='user')drawMyIndicator()})}
   function drawMyIndicator(){
     const canvas=$('myIndicatorOverlay'),host=$('priceChart');if(!canvas||!host)return;
     const width=host.clientWidth,height=host.clientHeight,dpr=window.devicePixelRatio||1;
