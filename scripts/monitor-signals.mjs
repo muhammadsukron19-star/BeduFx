@@ -204,11 +204,6 @@ async function main() {
       const bars = (await fetchBars(symbol, interval)).filter(bar => bar.time + intervalSeconds <= now);
       if (bars.length < 20) throw new Error(`Data candle selesai untuk ${symbol} ${interval} dari Twelve Data belum cukup.`);
 
-      const signals = findSignals(bars, hourlyBars(bars));
-      const latest = signals.at(-1);
-      if (!latest) console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval}.`);
-      else await notifyIfFresh({ now, symbol, interval, intervalSeconds, latest, strategy: 'CRT_SMC' });
-
       const userSignals = findMyIndicatorSignals(bars);
       const latestUserSignal = userSignals.at(-1);
       if (!latestUserSignal) console.log(`Tidak ada sinyal baru untuk ${symbol} ${interval} My Indicator.`);
