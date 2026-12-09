@@ -68,7 +68,7 @@ APK dibuat oleh GitHub Actions melalui `.github/workflows/android-apk.yml`. Untu
 
 ### Pemantau gratis
 
-Workflow `.github/workflows/signal-monitor.yml` memeriksa sinyal CRT SMC dan My Indicator pada `XAU/USD`, timeframe `5min` dan `15min`, setiap lima menit, lalu mengirim notifikasi melalui FCM.
+Workflow `.github/workflows/signal-monitor.yml` memeriksa sinyal **My Indicator · OB + S&R** pada `XAU/USD`, timeframe `5min` dan `15min`, setiap lima menit, lalu mengirim notifikasi melalui FCM. Sinyal CRT SMC tidak dikirim sebagai notifikasi.
 
 Jadwal GitHub Actions dapat terlambat ketika layanan sedang sibuk, sehingga pengiriman tidak real-time atau dijamin tepat waktu. Satu simbol pada dua timeframe setiap lima menit memakai sekitar 576 kredit API per hari (dua permintaan per pemeriksaan), di bawah batas Basic gratis Twelve Data sebesar 800 kredit per hari. Pemakaian dashboard BeduFX dan permintaan lain dengan API key yang sama ikut memakai kuota tersebut. Pastikan repository Actions secrets berisi nilai di atas sebelum mengharapkan push.
 
