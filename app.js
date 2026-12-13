@@ -17,7 +17,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
     {symbol:'AUD/USD', name:'Australian Dollar / U.S. Dollar', icon:'A', precision:5},
     {symbol:'BTC/USD', name:'Bitcoin / U.S. Dollar', icon:'₿', cls:'btcflag', precision:2},
   ];
-  const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400}; const WITA_OFFSET_SECONDS = 8 * 60 * 60;
+  const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400}; const XAU_MARKET_CLOCK=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const defaultMyIndicatorInputs=Object.fromEntries(myIndicatorDefinitions.map(item=>[item.id,item.defval]));
   let savedMyIndicatorInputs={};try{savedMyIndicatorInputs=JSON.parse(localStorage.getItem('bedufx.my-indicator.inputs')||'{}')}catch{}
   let indicatorDrawPending=false;
@@ -97,7 +97,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
   }
   function intervalLabel(){return intervalSpec(state.interval)?.label||'15m'}
   function aggregateBars(bars,seconds){const grouped=new Map();for(const bar of bars){const time=Math.floor(bar.time/seconds)*seconds;const current=grouped.get(time);if(current){current.high=Math.max(current.high,bar.high);current.low=Math.min(current.low,bar.low);current.close=bar.close;current.volume=(current.volume||0)+(bar.volume||0)}else grouped.set(time,{...bar,time})}return [...grouped.values()]}
-  function isWeekendInWita(time){const day=new Date((time+WITA_OFFSET_SECONDS)*1000).getUTCDay();return day===0||day===6}function filterClosedXauBars(symbol,bars){return symbol==='XAU/USD'?bars.filter(bar=>!isWeekendInWita(bar.time)):bars}function toBars(values){return values.map(x=>({time:Math.floor(Date.parse(x.datetime+'Z')/1000),open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+x.volume||0})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)).sort((a,b)=>a.time-b.time)}
+  function isXauMarketClosed(time){const parts=Object.fromEntries(XAU_MARKET_CLOCK.formatToParts(new Date(time*1000)).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));const minuteOfDay=Number(parts.hour)*60+Number(parts.minute);return parts.weekday==='Sat'||(parts.weekday==='Fri'&&minuteOfDay>=17*60)||(parts.weekday==='Sun'&&minuteOfDay<17*60)}function filterClosedXauBars(symbol,bars){return symbol==='XAU/USD'?bars.filter(bar=>!isXauMarketClosed(bar.time)):bars}function toBars(values){return values.map(x=>({time:Math.floor(Date.parse(x.datetime+'Z')/1000),open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+x.volume||0})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)).sort((a,b)=>a.time-b.time)}
   async function fetchBars(symbol,interval,outputsize=300){
     const url=new URL(REST_BASE);url.search=new URLSearchParams({symbol,interval,outputsize:String(outputsize),timezone:'UTC',apikey:state.key});
     const response=await fetch(url);const data=await response.json();if(!response.ok||data.status==='error'||!data.values)throw new Error(data.message||'Twelve Data tidak mengembalikan candle.');return filterClosedXauBars(symbol,toBars(data.values));
@@ -172,7 +172,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
   }
   function updateHeader(){const q=state.quotes.get(state.active);const bar=state.bars.at(-1);const value=q?.price??bar?.close;if(Number.isFinite(value))$('chartPrice').textContent=price(state.active,value);if(q){const move=delta(q.price,q.reference);$('chartChange').textContent=move===null?'LIVE':`${move>=0?'+':''}${move.toFixed(2)}% · LIVE`;$('chartChange').className='delayed-note '+changeClass(move)}else if(bar){$('chartChange').textContent=`${intervalLabel()} · ${new Date(bar.time*1000).toLocaleTimeString('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit'})} WITA`;$('chartChange').className='delayed-note'}}
   function onLivePrice(symbol,quote){
-    if(symbol!==state.active||!state.chart||!state.key)return;if(symbol==='XAU/USD'&&isWeekendInWita(quote.time))return;
+    if(symbol!==state.active||!state.chart||!state.key)return;if(symbol==='XAU/USD'&&isXauMarketClosed(quote.time))return;
     const sec=intervalSpec(state.interval)?.seconds||300;const time=Math.floor(quote.time/sec)*sec;
     let last=state.bars.at(-1);if(!last||time<last.time)return;
     if(time>last.time){last={time,open:quote.price,high:quote.price,low:quote.price,close:quote.price};state.bars.push(last);state.liveBarTime=time}
