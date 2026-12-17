@@ -551,18 +551,11 @@ return {
     if (!barSpace && chart && typeof chart.getBarSpace === 'function') barSpace = chart.getBarSpace();
 
     const inp = indicator?.extendData?.inputs || {};
-    const demandC = inp.DemandColor    || '#00FFFF';
-    const supplyC = inp.SupplyColor    || '#FFB6C1';
-    const mitC    = inp.MitigatedColor || '#808080';
     const buyC    = inp.BuyColor       || '#00FF00';
     const sellC   = inp.SellColor      || '#FF0000';
-    const srResC  = inp.SRResColor     || '#CD5C5C';
-    const srSupC  = inp.SRSupColor     || '#1E90FF';
     const srBuyC  = inp.SRBuyColor     || '#ADFF2F';
     const srSellC = inp.SRSellColor    || '#FF8C00';
     const showPanel = inp.ShowInfoPanel == null ? true : !!inp.ShowInfoPanel;
-    const extendMit = inp.ExtendMitigated == null ? true : !!inp.ExtendMitigated;
-    const srShow    = inp.SR_ShowZones == null ? false : !!inp.SR_ShowZones;
     const srOn      = inp.SR_Enable == null ? true : !!inp.SR_Enable;
     const contextShow = inp.ShowContextZones == null ? true : !!inp.ShowContextZones;
     const showOBBuy  = inp.ShowOBBuy  == null ? true  : !!inp.ShowOBBuy;
@@ -624,48 +617,8 @@ return {
       for (const lv of cz.levels) line(lv.price, lv.label, contextPoi, lv.label.startsWith('MANUAL') ? [] : [2, 4]);
     }
 
-    // zona S&R (opsional)
-    if (srOn && srShow) {
-      ctx.font = 'bold 9px Arial';
-      const drawSR = (lv, isRes) => {
-        const endIdx = ob.n - 1 + 100;
-        if (lv.s > to || endIdx < from) return;
-        const col = isRes ? srResC : srSupC;
-        const x1 = xAxis.convertToPixel(lv.s) - half;
-        const x2 = xAxis.convertToPixel(endIdx) + half;
-        const yA = yAxis.convertToPixel(isRes ? lv.p + ob.srSize : lv.p);
-        const yB = yAxis.convertToPixel(isRes ? lv.p : lv.p - ob.srSize);
-        const h  = Math.max(3, yB - yA);
-        ctx.globalAlpha = 0.35; ctx.fillStyle = col;
-        ctx.fillRect(x1, yA, x2 - x1, h);
-        ctx.globalAlpha = 0.95; ctx.strokeStyle = col; ctx.lineWidth = 1;
-        ctx.strokeRect(x1, yA, x2 - x1, h);
-        ctx.fillStyle = col; ctx.textAlign = 'right';
-        if (isRes) { ctx.textBaseline = 'bottom'; ctx.fillText('RESISTANCE', xAxis.convertToPixel(ob.n - 1) + 80, yA - 2); }
-        else       { ctx.textBaseline = 'top';    ctx.fillText('SUPPORT',    xAxis.convertToPixel(ob.n - 1) + 80, yA + h + 2); }
-      };
-      for (const lv of ob.srRes) drawSR(lv, true);
-      for (const lv of ob.srSup) drawSR(lv, false);
-    }
-
-    // zona OB (zona yang sudah N kali tembus sudah dihapus di calc)
-    ctx.font = 'bold 10px Arial';
-    for (const z of ob.zones) {
-      const endIdx = (z.mit >= 0 && !extendMit) ? z.mit : ob.n - 1 + 20;
-      if (z.s > to || endIdx < from) continue;
-      const col = z.mit >= 0 ? mitC : (z.demand ? demandC : supplyC);
-      const x1 = xAxis.convertToPixel(z.s) - half;
-      const x2 = xAxis.convertToPixel(endIdx) + half;
-      const yT = yAxis.convertToPixel(z.top);
-      const yB = yAxis.convertToPixel(z.bottom);
-      ctx.globalAlpha = 0.22; ctx.fillStyle = col;
-      ctx.fillRect(x1, yT, x2 - x1, yB - yT);
-      ctx.globalAlpha = 0.9;  ctx.strokeStyle = col; ctx.lineWidth = 1;
-      ctx.strokeRect(x1, yT, x2 - x1, yB - yT);
-      ctx.fillStyle = col; ctx.textAlign = 'left';
-      if (z.demand) { ctx.textBaseline = 'bottom'; ctx.fillText('DEMAND / BULLISH OB', x1 + 2, yT - 2); }
-      else          { ctx.textBaseline = 'top';    ctx.fillText('SUPPLY / BEARISH OB', x1 + 2, yB + 2); }
-    }
+    // Kotak zona OB dan S&R lama sengaja disembunyikan. Zona yang digambar
+    // hanya zona konteks H1/M15, OB/FVG, high/low sebelumnya, dan level manual.
 
     // panah sinyal (OB: segitiga polos, S&R: segitiga bergaris putih + label "SR")
     ctx.globalAlpha = 1;

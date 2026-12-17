@@ -263,22 +263,10 @@
     "defval": true
   },
   {
-    "id": "ExtendMitigated",
-    "name": "OB: Perpanjang zona yang pernah tembus sampai kanan",
-    "type": "bool",
-    "defval": true
-  },
-  {
     "id": "SR_Enable",
     "name": "S&R: Aktifkan sinyal",
     "type": "bool",
     "defval": true
-  },
-  {
-    "id": "SR_ShowZones",
-    "name": "S&R: Tampilkan zona",
-    "type": "bool",
-    "defval": false
   },
   {
     "id": "SR_Lookback",
@@ -345,27 +333,6 @@
     "defval": true
   },
   {
-    "id": "DemandColor",
-    "name": "Warna Demand OB",
-    "type": "color",
-    "defval": "#00FFFF",
-    "tab": "style"
-  },
-  {
-    "id": "SupplyColor",
-    "name": "Warna Supply OB",
-    "type": "color",
-    "defval": "#FFB6C1",
-    "tab": "style"
-  },
-  {
-    "id": "MitigatedColor",
-    "name": "Warna zona OB yang pernah tembus",
-    "type": "color",
-    "defval": "#808080",
-    "tab": "style"
-  },
-  {
     "id": "BuyColor",
     "name": "Warna panah Buy (OB)",
     "type": "color",
@@ -377,20 +344,6 @@
     "name": "Warna panah Sell (OB)",
     "type": "color",
     "defval": "#FF0000",
-    "tab": "style"
-  },
-  {
-    "id": "SRResColor",
-    "name": "Warna zona Resistance",
-    "type": "color",
-    "defval": "#CD5C5C",
-    "tab": "style"
-  },
-  {
-    "id": "SRSupColor",
-    "name": "Warna zona Support",
-    "type": "color",
-    "defval": "#1E90FF",
     "tab": "style"
   },
   {
