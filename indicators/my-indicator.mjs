@@ -1,3 +1,155 @@
+// Tambahan zona konteks dari timeframe lebih tinggi (H1/M15), OB/FVG,
+// level hari sebelumnya, level bulat, dan level manual.
+const calcContextZones = (dataList, inp, chartMs) => {
+  const num = (k, d) => inp[k] != null && inp[k] !== '' && Number.isFinite(Number(inp[k])) ? Number(inp[k]) : d;
+  const bool = (k, d) => inp[k] == null ? d : !!inp[k];
+  const atrP = Math.max(2, Math.floor(num('ATR_Period', 14)));
+  const displacement = Math.max(0, num('Displacement', 1));
+  const minGap = Math.max(0, num('FVG_MinGap', 0.25));
+  const zoneMax = Math.max(0.2, num('ZoneMaxATR', 1));
+  const maxAge = Math.max(1, Math.floor(num('ZoneFreshBars', 120)));
+  const dayShift = num('DayStartUTC', 22) * 3600000;
+  const result = { zones: [], poi: [], levels: [], previousDay: null };
+
+  // Bentuk candle H1/M15 dari histori chart. Jika chart lebih besar, gunakan
+  // resolusi chart yang tersedia agar zona tidak berpura-pura punya data M15.
+  const aggregate = (targetMs) => {
+    const ms = Math.max(chartMs || 60000, targetMs);
+    const groups = [];
+    let cur = null, key = null;
+    for (let i = 0; i < dataList.length; i++) {
+      const bar = dataList[i], bucket = Math.floor(bar.timestamp / ms);
+      if (bucket !== key) {
+        cur = { o: bar.open, h: bar.high, l: bar.low, c: bar.close, t: bar.timestamp, hi: i, lo: i };
+        groups.push(cur); key = bucket;
+      } else {
+        if (bar.high > cur.h) { cur.h = bar.high; cur.hi = i; }
+        if (bar.low < cur.l) { cur.l = bar.low; cur.lo = i; }
+        cur.c = bar.close;
+      }
+    }
+    // Candle terakhir mungkin belum close.
+    if (groups.length) groups.pop();
+    return { ms, bars: groups };
+  };
+
+  const enabled = (tf) => bool(tf === 'H1' ? 'UseH1' : 'UseM15', true);
+  for (const tf of ['M15', 'H1']) {
+    if (!enabled(tf)) continue;
+    const { bars } = aggregate(tf === 'H1' ? 3600000 : 900000);
+    if (bars.length < 8) continue;
+    const sides = [1, -1].map(s => ({ s, swings: [], poi: [], lastBroken: -1 }));
+    const flip = (c, s) => s > 0 ? c : { ...c, o: -c.o, h: -c.l, l: -c.h, c: -c.c, hi: c.lo, lo: c.hi };
+    const tr = bars.map((b, i) => i ? Math.max(b.h - b.l, Math.abs(b.h - bars[i - 1].c), Math.abs(b.l - bars[i - 1].c)) : b.h - b.l);
+    const atrAt = (i) => {
+      const from = Math.max(0, i - atrP + 1);
+      const slice = tr.slice(from, i + 1);
+      return slice.length >= Math.min(atrP, 5) ? slice.reduce((a, v) => a + v, 0) / slice.length : null;
+    };
+    for (let i = 0; i < bars.length; i++) {
+      const m = i + 1;
+      for (const st of sides) {
+        const s = st.s, b = (j) => flip(bars[j], s), cur = b(i);
+        st.swings = st.swings.filter(z => cur.c <= z.top);
+        st.poi = st.poi.filter(z => cur.c <= z.top && m - z.created <= maxAge);
+
+        // Swing high/low yang terkonfirmasi: candle m-3 dibanding dua candle di tiap sisi.
+        if (m >= 5) {
+          const c = b(m - 3);
+          if ([m - 5, m - 4, m - 2, m - 1].every(j => b(j).h <= c.h)) {
+            st.swings.push({ tf, s, idx: s > 0 ? c.hi : c.lo, top: c.h, bot: Math.max(c.o, c.c), type: 'swing' });
+            if (st.swings.length > 20) st.swings.shift();
+          }
+        }
+
+        if (m < 6) continue;
+        const av = atrAt(i);
+        if (!av || av <= 0) continue;
+        const swingAt = (j, high) => [j - 2, j - 1, j + 1, j + 2].every(k => k < 0 || k >= m ||
+          (high ? b(k).h <= b(j).h : b(k).l >= b(j).l));
+        const lastSwing = (before, high) => {
+          for (let j = before - 3; j >= Math.max(2, before - 30); j--) if (swingAt(j, high)) return j;
+          return -1;
+        };
+        const big = (j) => j >= 0 && b(j).o - b(j).c >= displacement * av && b(j).o > b(j).c;
+        const addPoi = (kind, src, top, bot, legStart) => {
+          if (!(top > bot) || top - bot > zoneMax * av) return;
+          if (st.poi.some(z => z.kind === kind && z.idx === (s > 0 ? b(src).hi : b(src).lo))) return;
+          let hi = -Infinity, lo = Infinity;
+          for (let j = Math.max(0, m - 40); j < m; j++) { hi = Math.max(hi, b(j).h); lo = Math.min(lo, b(j).l); }
+          const q = lastSwing(Math.max(0, legStart), true);
+          let legHigh = -Infinity;
+          for (let j = Math.max(0, legStart); j <= i; j++) legHigh = Math.max(legHigh, b(j).h);
+          const sweep = q >= 0 && legHigh > b(q).h && cur.c < b(q).h;
+          st.poi.push({ tf, s, kind, idx: s > 0 ? b(src).hi : b(src).lo, top, bot,
+            sweep, bos: kind === 'OB', premium: (top + bot) / 2 > (hi + lo) / 2, created: m, lastTouch: null });
+          if (st.poi.length > 30) st.poi.shift();
+        };
+
+        // Fair value gap tiga candle, dengan displacement pada candle tengah.
+        const fvgTop = b(m - 3).l, fvgBot = cur.h;
+        if (fvgTop > fvgBot && fvgTop - fvgBot >= minGap * av && big(m - 2))
+          addPoi('FVG', m - 3, fvgTop, fvgBot, m - 5);
+
+        // BOS bearish dan order block pada candle naik terakhir sebelum dorongan.
+        const q = lastSwing(m - 1, false);
+        if (q >= 0 && st.lastBroken !== q && cur.c < b(q).l &&
+            !bars.slice(q + 1, i).some((_, off) => b(q + 1 + off).c < b(q).l)) {
+          st.lastBroken = q;
+          let origin = q + 1;
+          for (let j = q + 2; j <= i; j++) if (b(j).h > b(origin).h) origin = j;
+          let ob = -1;
+          for (let j = origin; j >= Math.max(0, origin - 5); j--) if (b(j).c > b(j).o) { ob = j; break; }
+          if (ob >= 0 && Array.from({ length: i - ob }, (_, k) => ob + 1 + k).some(big)) {
+            let top = b(ob).h, bot = b(ob).l;
+            if (bool('OB_BodyOnly', false) || top - bot > zoneMax * av) { top = b(ob).c; bot = b(ob).o; }
+            const invalid = Array.from({ length: i - ob }, (_, k) => ob + 1 + k).some(j => b(j).c > top);
+            if (!invalid) addPoi('OB', ob, top, bot, ob - 2);
+          }
+        }
+
+        for (const z of st.poi) {
+          if (cur.h >= z.bot && cur.l <= z.top) z.lastTouch = m;
+        }
+      }
+    }
+    for (const st of sides) {
+      for (const z of st.swings) result.zones.push({ ...z, top: st.s > 0 ? z.top : -z.bot, bot: st.s > 0 ? z.bot : -z.top });
+      for (const z of st.poi) {
+        if (z.lastTouch != null && bars.length - z.lastTouch > maxAge) continue;
+        const score = 2 + (z.bos ? 1 : 0) + (z.sweep ? 1 : 0) + (z.premium ? 1 : 0);
+        const minScore = Math.min(5, Math.max(2, Math.floor(num('ZoneMinScore', 4))));
+        if (score < minScore || !bool(z.kind === 'OB' ? 'UseOB' : 'UseFVG', true)) continue;
+        result.poi.push({ ...z, score, top: st.s > 0 ? z.top : -z.bot, bot: st.s > 0 ? z.bot : -z.top });
+      }
+    }
+  }
+
+  // High/low sesi hari sebelumnya, berdasarkan jam pergantian hari UTC.
+  if (bool('UsePrevDay', true)) {
+    const days = new Map();
+    for (const b of dataList) {
+      const day = Math.floor((b.timestamp - dayShift) / 86400000);
+      let d = days.get(day);
+      if (!d) { d = { h: b.high, l: b.low }; days.set(day, d); }
+      else { d.h = Math.max(d.h, b.high); d.l = Math.min(d.l, b.low); }
+    }
+    const keys = [...days.keys()].sort((a, b) => a - b);
+    if (keys.length > 1) result.previousDay = days.get(keys[keys.length - 2]);
+  }
+  const roundStep = Math.max(0, num('RoundStep', 50));
+  if (roundStep > 0 && dataList.length) {
+    const price = dataList[dataList.length - 1].close;
+    const base = Math.round(price / roundStep) * roundStep;
+    for (let k = -2; k <= 2; k++) result.levels.push({ price: base + k * roundStep, label: 'BULAT' });
+  }
+  for (let i = 1; i <= 4; i++) {
+    const price = num('Level' + i, 0);
+    if (price > 0) result.levels.push({ price, label: 'MANUAL ' + i });
+  }
+  return result;
+};
+
 const createMyIndicator = () => {
 // ═══════════════════════════════════════════════════════════════════════════
 //  SERI ALERT (tambahan; tampilan chart tidak berubah)
@@ -376,7 +528,12 @@ return {
       }
     }
 
-    if (indicator) indicator._ob = { zones, sigs, bias: bias[n - 1], n, srRes, srSup, srSize: zoneSize };
+    const gaps = [];
+    for (let i = Math.max(1, n - 200); i < n; i++) gaps.push(dataList[i].timestamp - dataList[i - 1].timestamp);
+    gaps.sort((a, b) => a - b);
+    const chartMs = gaps[gaps.length >> 1] || 60000;
+    const contextZones = calcContextZones(dataList, inp, chartMs);
+    if (indicator) indicator._ob = { zones, sigs, bias: bias[n - 1], n, srRes, srSup, srSize: zoneSize, contextZones };
     return rows;
   },
 
@@ -407,6 +564,7 @@ return {
     const extendMit = inp.ExtendMitigated == null ? true : !!inp.ExtendMitigated;
     const srShow    = inp.SR_ShowZones == null ? false : !!inp.SR_ShowZones;
     const srOn      = inp.SR_Enable == null ? true : !!inp.SR_Enable;
+    const contextShow = inp.ShowContextZones == null ? true : !!inp.ShowContextZones;
     const showOBBuy  = inp.ShowOBBuy  == null ? true  : !!inp.ShowOBBuy;
     const showOBSell = inp.ShowOBSell == null ? false : !!inp.ShowOBSell;
     const half = barSpace?.halfBar || 3;
@@ -431,6 +589,40 @@ return {
     };
 
     ctx.save();
+
+    // Zona konteks H1/M15, OB/FVG, high/low kemarin, level bulat/manual.
+    if (contextShow && ob.contextZones) {
+      const cz = ob.contextZones;
+      const contextRes = inp.ContextResColor || '#CD5C5C';
+      const contextSup = inp.ContextSupColor || '#1E90FF';
+      const contextPoi = inp.ContextPoiColor || '#D8B878';
+      const drawBox = (z, color, label, dashed = false) => {
+        const x1 = xAxis.convertToPixel(z.idx) - half;
+        const x2 = xAxis.convertToPixel(ob.n - 1 + 100) + half;
+        const y1 = yAxis.convertToPixel(z.top), y2 = yAxis.convertToPixel(z.bot);
+        const top = Math.min(y1, y2), height = Math.max(2, Math.abs(y2 - y1));
+        ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = color; ctx.fillRect(x1, top, x2 - x1, height);
+        ctx.globalAlpha = 0.9; ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dashed ? [4, 3] : []);
+        ctx.strokeRect(x1, top, x2 - x1, height); ctx.restore();
+        ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = color; ctx.fillText(label, Math.max(2, x1 + 2), top + height - 1);
+      };
+      for (const z of cz.zones) drawBox(z, z.s > 0 ? contextRes : contextSup, (z.s > 0 ? 'RES ' : 'SUP ') + z.tf);
+      for (const z of cz.poi) drawBox(z, z.s > 0 ? contextRes : contextSup, z.kind + ' ' + z.tf + ' ' + z.score + '/5', z.kind === 'FVG');
+      const line = (price, label, color, dash = [4, 3]) => {
+        const y = yAxis.convertToPixel(price);
+        if (!Number.isFinite(y)) return;
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dash);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(xAxis.convertToPixel(ob.n - 1 + 100), y); ctx.stroke(); ctx.restore();
+        ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = color; ctx.fillText(label, 4, y - 2);
+      };
+      if (cz.previousDay) {
+        line(cz.previousDay.h, 'HIGH KEMARIN', contextRes);
+        line(cz.previousDay.l, 'LOW KEMARIN', contextSup);
+      }
+      for (const lv of cz.levels) line(lv.price, lv.label, contextPoi, lv.label.startsWith('MANUAL') ? [] : [2, 4]);
+    }
 
     // zona S&R (opsional)
     if (srOn && srShow) {
