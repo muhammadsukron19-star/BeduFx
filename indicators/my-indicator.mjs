@@ -200,7 +200,7 @@ const createMyIndicator = () => {
 //    dan zona tetap bisa memberi sinyal nanti.
 //  OB SELL: aturan lama (searah HTF Bias, panah tersembunyi / ShowOBSell = false).
 //  Seri alert ikut memeriksa candle yang BARU CLOSE walaupun tampilan chart melewatinya
-//  (SR_LiveBar = false atau OnlyClosedBars = true), jadi alert tidak terlambat satu candle.
+//  Sinyal dihitung hanya dari candle yang sudah selesai agar marker dan waktu konfirmasi selaras.
 //
 //  LABEL SINYAL (baru): di setiap panah tampil harga close candle sinyal dan jam candle itu
 //  (dd/MM HH:mm). Input:
@@ -238,11 +238,11 @@ return {
     const sigBroken = bool('SigFromBroken', true);
     const freshOnly = bool('OB_FreshOnly', true);
     const minDepth = Math.min(100, Math.max(0, num('OB_MinDepth', 40))) / 100;
+    const obConfirmBars = Math.max(1, Math.floor(num('OB_ConfirmBars', 3)));
     const sellHTF  = bool('OB_SellFilterHTF', true);
     const atrP     = Math.floor(num('ATR_Period', 14));
     const impMult  = num('ImpulseMultiplier', 1.0);
     const swingZones = bool('SwingZones', false);
-    const onlyClosed = bool('OnlyClosedBars', true);
     const useHTF   = bool('UseHTFBiasFilter', true);
     const fastP    = Math.floor(num('HTF_FastMA', 50));
     const slowP    = Math.floor(num('HTF_SlowMA', 200));
@@ -256,7 +256,6 @@ return {
     const pipSize = num('SR_PipSize', 0.01);
     const useATRZone = bool('SR_UseATRZone', false);
     const srATR   = num('SR_ZoneATR', 0.5);
-    const srLive  = bool('SR_LiveBar', false);
     const usePin  = bool('UsePinBar', true);
     const useEng  = bool('UseEngulfing', true);
 
@@ -351,18 +350,24 @@ return {
       if (zones.length > maxZones) zones.shift();
     };
     const newZone = (s, top, bottom, demand) =>
-      ({ s, top, bottom, demand, mit: -1, sig: false, breaks: 0, beyond: false, armed: false, used: false });
+      ({ s, top, bottom, demand, mit: -1, sig: false, breaks: 0, beyond: false, armed: false, used: false,
+         pendingFrom: -1, pendingUntil: -1 });
     // candle i seluruhnya di luar zona = harga sudah meninggalkan zona
     const away = (z, i) => z.demand ? L[i] > z.top : H[i] < z.bottom;
     // harga masuk lebih dari minDepth tinggi zona (demand dari atas, supply dari bawah)
     const deep = (z, i) => z.demand
       ? L[i] < z.top - (z.top - z.bottom) * minDepth && H[i] >= z.bottom
       : H[i] > z.bottom + (z.top - z.bottom) * minDepth && L[i] <= z.top;
+    // Konfirmasi harus berupa candle berlawanan arah yang close melewati seluruh zona.
+    const confirmsOB = (z, i) => z.demand
+      ? C[i] > O[i] && C[i] > z.top
+      : C[i] < O[i] && C[i] < z.bottom;
 
     // =====================================================
     //  BAGIAN OB (Supply/Demand Order Block)
     // =====================================================
-    const last = onlyClosed ? n - 2 : n - 1;
+    // Sinyal OB selalu menunggu candle selesai agar tidak berubah saat candle berjalan.
+    const last = n - 2;
     const start = Math.max(S * 2, n - lookback);
     let lsh = -1, lshI = -1, lsl = -1, lslI = -1;
 
@@ -373,6 +378,8 @@ return {
         const beyond = z.demand ? (C[i] < z.bottom) : (C[i] > z.top);
 
         if (beyond) {
+          z.pendingFrom = -1;
+          z.pendingUntil = -1;
           if (!z.beyond) {                 // tembusan baru
             z.beyond = true;
             z.breaks++;
@@ -386,18 +393,25 @@ return {
         }
         z.beyond = false;
 
-        if (freshOnly) {
-          if (!z.armed) { if (away(z, i)) z.armed = true; continue; }
-          if (z.used || z.mit >= 0) continue;              // sudah disentuh / pernah ditembus
-          if (!deep(z, i)) continue;
-          z.used = true;                                   // sentuhan dalam pertama, lolos filter atau tidak
-        }
-
+        if (freshOnly && !z.armed) { if (away(z, i)) z.armed = true; continue; }
+        if (freshOnly && z.mit >= 0) continue;
         if (z.sig || atr[i] === null) continue;
         if (z.breaks > 0 && !sigBroken) continue;
-        const touched = deep(z, i);
-        if (!touched) continue;
+        if (z.pendingFrom < 0) {
+          if (freshOnly && z.used) continue;
+          if (!deep(z, i)) continue;
+          z.pendingFrom = i;
+          z.pendingUntil = i + obConfirmBars;
+          if (freshOnly) z.used = true;
+        } else if (i > z.pendingUntil) {
+          z.pendingFrom = -1;
+          z.pendingUntil = -1;
+          continue;
+        }
 
+        if (!confirmsOB(z, i)) continue;
+        z.pendingFrom = -1;
+        z.pendingUntil = -1;
         if (z.demand && (!useHTF || bias[i] >= 0)) {
           const p = L[i] - atr[i] * 0.3;
           rows[i].buy = p; rows[i].alOBBuy = alUp(C[i]); pushSig(i, p, true, false); z.sig = true;
@@ -452,23 +466,6 @@ return {
       }
     }
 
-    // ---- khusus alert: candle terakhir yang dilewati tampilan (OnlyClosedBars = true) ----
-    // Dihitung tanpa mengubah zona, hitungan tembusan, maupun panah; hanya mengisi seri alert.
-    if (last < n - 1) {
-      const i = n - 1;
-      if (atr[i] !== null) {
-        for (const z of zones) {
-          const beyond = z.demand ? (C[i] < z.bottom) : (C[i] > z.top);
-          if (beyond || z.sig) continue;
-          if (freshOnly && (!z.armed || z.used || z.mit >= 0)) continue;
-          if (z.breaks > 0 && !sigBroken) continue;
-          if (!deep(z, i)) continue;
-          if (z.demand && (!useHTF || bias[i] >= 0)) rows[i].alOBBuy = alUp(C[i]);
-          else if (!z.demand && (!useHTF || !sellHTF || bias[i] <= 0)) rows[i].alOBSell = alUp(C[i]);
-        }
-      }
-    }
-
     // =====================================================
     //  BAGIAN S&R (disamakan dengan SupportResistance_Fixed.mq5)
     // =====================================================
@@ -497,7 +494,7 @@ return {
       // ---- sinyal di pucuk / bottom, setelah harga terbukti berbalik ----
       const maxWait  = Math.max(1, Math.floor(num('SR_MaxWait', 5)));
       const reversal = Math.max(0, num('SR_Reversal', 2));
-      const srLast   = srLive ? n - 1 : n - 2;      // candle terakhir yang boleh jadi konfirmasi
+      const srLast   = n - 2;                        // konfirmasi hanya pada candle yang sudah close
       const left     = Math.max(2, Math.floor(num('SR_PivotLeft', 60)));
       const needPat  = bool('SR_NeedPattern', true);
       const srStart  = Math.max(left, atrP, n - lookback);
@@ -528,18 +525,17 @@ return {
         return top ? (C[i] < O[i] && C[i - 1] > O[i - 1] && C[i] <= O[i - 1])
                    : (C[i] > O[i] && C[i - 1] < O[i - 1] && C[i] >= O[i - 1]);
       };
-      const hasPattern = (p, top) => !needPat || pattern(p, top) || pattern(p + 1, top);
-      for (let k = srStart + 1; k < n; k++) {
+      const hasPattern = (k, top) => !needPat || pattern(k, top);
+      for (let k = srStart + 1; k <= srLast; k++) {
         for (let p = Math.max(srStart, k - maxWait); p < k; p++) {
           for (const top of [false, true]) {
-            if (!isExtreme(p, top) || !turnedAt(p, k, top) || !hasPattern(p, top)) continue;
+            if (!isExtreme(p, top) || !turnedAt(p, k, top) || !hasPattern(k, top)) continue;
             if (top) rows[k].alSRSell = alUp(C[k]);
             else     rows[k].alSRBuy  = alUp(C[k]);
-            if (k > srLast) continue;
-            const y = top ? H[p] + zoneSize * 0.5 : L[p] - zoneSize * 0.5;
-            if (top) rows[p].srSell = y;
-            else     rows[p].srBuy  = y;
-            pushSig(p, y, !top, true, k);
+            const y = top ? H[k] + zoneSize * 0.5 : L[k] - zoneSize * 0.5;
+            if (top) rows[k].srSell = y;
+            else     rows[k].srBuy  = y;
+            pushSig(k, y, !top, true, k);
           }
         }
       }

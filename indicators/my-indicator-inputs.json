@@ -207,12 +207,6 @@
     "defval": false
   },
   {
-    "id": "OnlyClosedBars",
-    "name": "OB: Hanya bar yang sudah close",
-    "type": "bool",
-    "defval": true
-  },
-  {
     "id": "UseHTFBiasFilter",
     "name": "OB: Pakai filter bias HTF",
     "type": "bool",
@@ -299,12 +293,6 @@
     "max": 5
   },
   {
-    "id": "SR_LiveBar",
-    "name": "S&R: Hitung juga bar yang masih berjalan (seperti MT5)",
-    "type": "bool",
-    "defval": true
-  },
-  {
     "id": "UsePinBar",
     "name": "S&R: Pakai pola Pin Bar",
     "type": "bool",
@@ -357,6 +345,14 @@
     "max": 100,
     "id": "OB_MinDepth",
     "defval": 40
+  },
+  {
+    "id": "OB_ConfirmBars",
+    "name": "OB: Batas candle untuk konfirmasi setelah sentuh",
+    "type": "int",
+    "defval": 3,
+    "min": 1,
+    "max": 10
   },
   {
     "id": "OB_SellFilterHTF",
