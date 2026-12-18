@@ -31,9 +31,9 @@
   },
   {
     "id": "ZoneMinScore",
-    "name": "Zona tambahan: skor OB/FVG minimal (2-5)",
+    "name": "Kualitas minimum OB/FVG (2-5)",
     "type": "int",
-    "defval": 4,
+    "defval": 3,
     "min": 2,
     "max": 5
   },
@@ -80,22 +80,6 @@
     "name": "Zona tambahan: high/low hari sebelumnya",
     "type": "bool",
     "defval": true
-  },
-  {
-    "id": "DayStartUTC",
-    "name": "Zona tambahan: jam pergantian hari UTC",
-    "type": "int",
-    "defval": 22,
-    "min": 0,
-    "max": 23
-  },
-  {
-    "id": "RoundStep",
-    "name": "Zona tambahan: jarak level bulat (0 = mati)",
-    "type": "float",
-    "defval": 50,
-    "min": 0,
-    "max": 1000
   },
   {
     "id": "Level1",
@@ -423,11 +407,5 @@
     "max": 8,
     "id": "SigPriceDigits",
     "defval": 2
-  },
-  {
-    "id": "SigTimeOffset",
-    "defval": "",
-    "type": "float",
-    "name": "Offset waktu sinyal dari UTC (kosong = browser)"
   }
 ]

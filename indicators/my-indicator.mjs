@@ -1,6 +1,6 @@
 // Tambahan zona konteks dari timeframe lebih tinggi (H1/M15), OB/FVG,
 // level hari sebelumnya, level bulat, dan level manual.
-const calcContextZones = (dataList, inp, chartMs) => {
+const calcContextZones = (dataList, inp, chartMs, higherBars = []) => {
   const num = (k, d) => inp[k] != null && inp[k] !== '' && Number.isFinite(Number(inp[k])) ? Number(inp[k]) : d;
   const bool = (k, d) => inp[k] == null ? d : !!inp[k];
   const atrP = Math.max(2, Math.floor(num('ATR_Period', 14)));
@@ -8,35 +8,50 @@ const calcContextZones = (dataList, inp, chartMs) => {
   const minGap = Math.max(0, num('FVG_MinGap', 0.25));
   const zoneMax = Math.max(0.2, num('ZoneMaxATR', 1));
   const maxAge = Math.max(1, Math.floor(num('ZoneFreshBars', 120)));
-  const dayShift = num('DayStartUTC', 22) * 3600000;
+  // Awal hari WITA 00:00 sama dengan 16:00 UTC.
+  const dayShift = 16 * 3600000;
   const result = { zones: [], poi: [], levels: [], previousDay: null };
 
-  // Bentuk candle H1/M15 dari histori chart. Jika chart lebih besar, gunakan
-  // resolusi chart yang tersedia agar zona tidak berpura-pura punya data M15.
-  const aggregate = (targetMs) => {
-    const ms = Math.max(chartMs || 60000, targetMs);
+  const chartIndexAt = (timestamp) => {
+    let lo = 0, hi = dataList.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (dataList[mid].timestamp <= timestamp) { found = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return found;
+  };
+  const aggregate = (sourceBars, targetMs) => {
     const groups = [];
     let cur = null, key = null;
-    for (let i = 0; i < dataList.length; i++) {
-      const bar = dataList[i], bucket = Math.floor(bar.timestamp / ms);
+    for (let i = 0; i < sourceBars.length; i++) {
+      const bar = sourceBars[i], bucket = Math.floor(bar.timestamp / targetMs);
+      const chartIdx = bar.chartIdx ?? i;
       if (bucket !== key) {
-        cur = { o: bar.open, h: bar.high, l: bar.low, c: bar.close, t: bar.timestamp, hi: i, lo: i };
+        cur = { o: bar.open, h: bar.high, l: bar.low, c: bar.close, t: bar.timestamp, hi: chartIdx, lo: chartIdx };
         groups.push(cur); key = bucket;
       } else {
-        if (bar.high > cur.h) { cur.h = bar.high; cur.hi = i; }
-        if (bar.low < cur.l) { cur.l = bar.low; cur.lo = i; }
+        if (bar.high > cur.h) { cur.h = bar.high; cur.hi = chartIdx; }
+        if (bar.low < cur.l) { cur.l = bar.low; cur.lo = chartIdx; }
         cur.c = bar.close;
       }
     }
-    // Candle terakhir mungkin belum close.
-    if (groups.length) groups.pop();
-    return { ms, bars: groups };
+    // Abaikan hanya candle terakhir yang memang masih berjalan.
+    if (groups.length && (Math.floor(groups[groups.length - 1].t / targetMs) + 1) * targetMs > Date.now()) groups.pop();
+    return groups;
   };
 
   const enabled = (tf) => bool(tf === 'H1' ? 'UseH1' : 'UseM15', true);
   for (const tf of ['M15', 'H1']) {
     if (!enabled(tf)) continue;
-    const { bars } = aggregate(tf === 'H1' ? 3600000 : 900000);
+    const targetMs = tf === 'H1' ? 3600000 : 900000;
+    // H1 diambil dari feed hourly tersendiri. M15 hanya dihitung saat histori
+    // chart memang beresolusi 15 menit atau lebih kecil.
+    if (tf === 'M15' && chartMs > targetMs) continue;
+    const sourceBars = tf === 'H1' && higherBars.length
+      ? higherBars.map(bar => ({ ...bar, chartIdx: chartIndexAt(bar.timestamp) }))
+      : dataList.map((bar, index) => ({ ...bar, chartIdx: index }));
+    const bars = aggregate(sourceBars, targetMs);
     if (bars.length < 8) continue;
     const sides = [1, -1].map(s => ({ s, swings: [], poi: [], lastBroken: -1 }));
     const flip = (c, s) => s > 0 ? c : { ...c, o: -c.o, h: -c.l, l: -c.h, c: -c.c, hi: c.lo, lo: c.hi };
@@ -50,14 +65,14 @@ const calcContextZones = (dataList, inp, chartMs) => {
       const m = i + 1;
       for (const st of sides) {
         const s = st.s, b = (j) => flip(bars[j], s), cur = b(i);
-        st.swings = st.swings.filter(z => cur.c <= z.top);
-        st.poi = st.poi.filter(z => cur.c <= z.top && m - z.created <= maxAge);
+        st.swings = st.swings.filter(z => cur.c <= z.top && m - z.created <= maxAge && !z.touched);
+        st.poi = st.poi.filter(z => cur.c <= z.top && m - z.created <= maxAge && !z.touched);
 
         // Swing high/low yang terkonfirmasi: candle m-3 dibanding dua candle di tiap sisi.
         if (m >= 5) {
           const c = b(m - 3);
           if ([m - 5, m - 4, m - 2, m - 1].every(j => b(j).h <= c.h)) {
-            st.swings.push({ tf, s, idx: s > 0 ? c.hi : c.lo, top: c.h, bot: Math.max(c.o, c.c), type: 'swing' });
+            st.swings.push({ tf, s, idx: s > 0 ? c.hi : c.lo, top: c.h, bot: Math.max(c.o, c.c), type: 'swing', created: m, touched: false });
             if (st.swings.length > 20) st.swings.shift();
           }
         }
@@ -72,7 +87,7 @@ const calcContextZones = (dataList, inp, chartMs) => {
           return -1;
         };
         const big = (j) => j >= 0 && b(j).o - b(j).c >= displacement * av && b(j).o > b(j).c;
-        const addPoi = (kind, src, top, bot, legStart) => {
+        const addPoi = (kind, src, top, bot, legStart, bosSignal = false) => {
           if (!(top > bot) || top - bot > zoneMax * av) return;
           if (st.poi.some(z => z.kind === kind && z.idx === (s > 0 ? b(src).hi : b(src).lo))) return;
           let hi = -Infinity, lo = Infinity;
@@ -82,14 +97,16 @@ const calcContextZones = (dataList, inp, chartMs) => {
           for (let j = Math.max(0, legStart); j <= i; j++) legHigh = Math.max(legHigh, b(j).h);
           const sweep = q >= 0 && legHigh > b(q).h && cur.c < b(q).h;
           st.poi.push({ tf, s, kind, idx: s > 0 ? b(src).hi : b(src).lo, top, bot,
-            sweep, bos: kind === 'OB', premium: (top + bot) / 2 > (hi + lo) / 2, created: m, lastTouch: null });
+            sweep, bos: bosSignal, premium: (top + bot) / 2 > (hi + lo) / 2, created: m, touched: false });
           if (st.poi.length > 30) st.poi.shift();
         };
 
         // Fair value gap tiga candle, dengan displacement pada candle tengah.
         const fvgTop = b(m - 3).l, fvgBot = cur.h;
+        const fvgBreakQ = lastSwing(m - 1, false);
+        const fvgBos = fvgBreakQ >= 0 && cur.c < b(fvgBreakQ).l;
         if (fvgTop > fvgBot && fvgTop - fvgBot >= minGap * av && big(m - 2))
-          addPoi('FVG', m - 3, fvgTop, fvgBot, m - 5);
+          addPoi('FVG', m - 3, fvgTop, fvgBot, m - 5, fvgBos);
 
         // BOS bearish dan order block pada candle naik terakhir sebelum dorongan.
         const q = lastSwing(m - 1, false);
@@ -104,31 +121,37 @@ const calcContextZones = (dataList, inp, chartMs) => {
             let top = b(ob).h, bot = b(ob).l;
             if (bool('OB_BodyOnly', false) || top - bot > zoneMax * av) { top = b(ob).c; bot = b(ob).o; }
             const invalid = Array.from({ length: i - ob }, (_, k) => ob + 1 + k).some(j => b(j).c > top);
-            if (!invalid) addPoi('OB', ob, top, bot, ob - 2);
+            if (!invalid) addPoi('OB', ob, top, bot, ob - 2, true);
           }
         }
 
-        for (const z of st.poi) {
-          if (cur.h >= z.bot && cur.l <= z.top) z.lastTouch = m;
+        // Zona yang disentuh sudah termitigasi; jangan terus menampilkannya
+        // sebagai setup fresh. Zona invalid juga gugur saat candle close melewati batas.
+        for (const z of [...st.swings, ...st.poi]) {
+          if (m > z.created && cur.h >= z.bot && cur.l <= z.top) z.touched = true;
         }
       }
     }
     for (const st of sides) {
-      for (const z of st.swings) result.zones.push({ ...z, top: st.s > 0 ? z.top : -z.bot, bot: st.s > 0 ? z.bot : -z.top });
+      for (const z of st.swings) if (!z.touched && z.idx >= 0) result.zones.push({ ...z, top: st.s > 0 ? z.top : -z.bot, bot: st.s > 0 ? z.bot : -z.top });
       for (const z of st.poi) {
-        if (z.lastTouch != null && bars.length - z.lastTouch > maxAge) continue;
+        if (z.touched || z.idx < 0) continue;
+        // Dua poin dasar mensyaratkan displacement dan zona belum termitigasi;
+        // BOS, sweep likuiditas, dan lokasi premium/discount menambah konfluensi.
         const score = 2 + (z.bos ? 1 : 0) + (z.sweep ? 1 : 0) + (z.premium ? 1 : 0);
-        const minScore = Math.min(5, Math.max(2, Math.floor(num('ZoneMinScore', 4))));
+        const minScore = Math.min(5, Math.max(2, Math.floor(num('ZoneMinScore', 3))));
         if (score < minScore || !bool(z.kind === 'OB' ? 'UseOB' : 'UseFVG', true)) continue;
         result.poi.push({ ...z, score, top: st.s > 0 ? z.top : -z.bot, bot: st.s > 0 ? z.bot : -z.top });
       }
     }
   }
 
-  // High/low sesi hari sebelumnya, berdasarkan jam pergantian hari UTC.
+  // High/low hari sebelumnya mengikuti pergantian tanggal WITA.
   if (bool('UsePrevDay', true)) {
     const days = new Map();
-    for (const b of dataList) {
+    // Gunakan feed H1 supaya batas hari WITA tetap benar walau chart sedang 4H/1D.
+    const dayBars = higherBars.length ? higherBars : dataList;
+    for (const b of dayBars) {
       const day = Math.floor((b.timestamp - dayShift) / 86400000);
       let d = days.get(day);
       if (!d) { d = { h: b.high, l: b.low }; days.set(day, d); }
@@ -136,12 +159,6 @@ const calcContextZones = (dataList, inp, chartMs) => {
     }
     const keys = [...days.keys()].sort((a, b) => a - b);
     if (keys.length > 1) result.previousDay = days.get(keys[keys.length - 2]);
-  }
-  const roundStep = Math.max(0, num('RoundStep', 50));
-  if (roundStep > 0 && dataList.length) {
-    const price = dataList[dataList.length - 1].close;
-    const base = Math.round(price / roundStep) * roundStep;
-    for (let k = -2; k <= 2; k++) result.levels.push({ price: base + k * roundStep, label: 'BULAT' });
   }
   for (let i = 1; i <= 4; i++) {
     const price = num('Level' + i, 0);
@@ -189,7 +206,7 @@ const createMyIndicator = () => {
 //  (dd/MM HH:mm). Input:
 //    ShowSignalInfo  (true)  : tampilkan / sembunyikan label
 //    SigPriceDigits  (2)     : jumlah desimal harga
-//    SigTimeOffset   (kosong): jam dalam zona waktu browser. Isi mis. 8 untuk WITA (UTC+8)
+//    Semua waktu label sinyal memakai WITA (UTC+8), sama dengan sumbu waktu chart.
 // ═══════════════════════════════════════════════════════════════════════════
 const hid = () => ({ color: 'rgba(0,0,0,0)' });
 
@@ -532,7 +549,8 @@ return {
     for (let i = Math.max(1, n - 200); i < n; i++) gaps.push(dataList[i].timestamp - dataList[i - 1].timestamp);
     gaps.sort((a, b) => a - b);
     const chartMs = gaps[gaps.length >> 1] || 60000;
-    const contextZones = calcContextZones(dataList, inp, chartMs);
+    const higherBars = indicator?.extendData?.higherBars || [];
+    const contextZones = calcContextZones(dataList, inp, chartMs, higherBars);
     if (indicator) indicator._ob = { zones, sigs, bias: bias[n - 1], n, srRes, srSup, srSize: zoneSize, contextZones };
     return rows;
   },
@@ -566,19 +584,11 @@ return {
     const showInfo = inp.ShowSignalInfo == null ? true : !!inp.ShowSignalInfo;
     const digits = (inp.SigPriceDigits != null && !isNaN(Number(inp.SigPriceDigits)))
       ? Math.max(0, Math.floor(Number(inp.SigPriceDigits))) : 2;
-    const tzOff = (inp.SigTimeOffset != null && inp.SigTimeOffset !== '' && !isNaN(Number(inp.SigTimeOffset)))
-      ? Number(inp.SigTimeOffset) : null;           // null = zona waktu browser
+    const tzOff = 8; // semua label sinyal memakai WITA (UTC+8)
     const p2 = (v) => (v < 10 ? '0' : '') + v;
     const fmtTime = (ts) => {
-      let dd, mo, hh, mi;
-      if (tzOff === null) {
-        const d = new Date(ts);
-        dd = d.getDate(); mo = d.getMonth() + 1; hh = d.getHours(); mi = d.getMinutes();
-      } else {
-        const u = new Date(ts + tzOff * 3600000);
-        dd = u.getUTCDate(); mo = u.getUTCMonth() + 1; hh = u.getUTCHours(); mi = u.getUTCMinutes();
-      }
-      return p2(dd) + '/' + p2(mo) + ' ' + p2(hh) + ':' + p2(mi);
+      const u = new Date(ts + tzOff * 3600000);
+      return p2(u.getUTCDate()) + '/' + p2(u.getUTCMonth() + 1) + ' ' + p2(u.getUTCHours()) + ':' + p2(u.getUTCMinutes()) + ' WITA';
     };
 
     ctx.save();
