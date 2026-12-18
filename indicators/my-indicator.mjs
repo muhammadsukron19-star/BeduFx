@@ -146,7 +146,8 @@ const calcContextZones = (dataList, inp, chartMs, higherBars = []) => {
     }
   }
 
-  // High/low hari sebelumnya mengikuti pergantian tanggal WITA.
+  // High/low hari sebelumnya mengikuti tanggal kalender WITA, bukan urutan tanggal
+  // yang kebetulan muncul di feed (yang bisa belum berisi candle hari ini).
   if (bool('UsePrevDay', true)) {
     const days = new Map();
     // Gunakan feed H1 supaya batas hari WITA tetap benar walau chart sedang 4H/1D.
@@ -157,8 +158,14 @@ const calcContextZones = (dataList, inp, chartMs, higherBars = []) => {
       if (!d) { d = { h: b.high, l: b.low }; days.set(day, d); }
       else { d.h = Math.max(d.h, b.high); d.l = Math.min(d.l, b.low); }
     }
-    const keys = [...days.keys()].sort((a, b) => a - b);
-    if (keys.length > 1) result.previousDay = days.get(keys[keys.length - 2]);
+    const todayWita = Math.floor((Date.now() - dayShift) / 86400000);
+    const yesterdayWita = todayWita - 1;
+    // Saat kemarin libur/tidak ada quote (misalnya XAUUSD akhir pekan),
+    // tampilkan sesi perdagangan terakhir yang sudah selesai.
+    const previousKey = days.has(yesterdayWita)
+      ? yesterdayWita
+      : [...days.keys()].filter(day => day < todayWita).sort((a, b) => b - a)[0];
+    if (previousKey != null) result.previousDay = days.get(previousKey);
   }
   for (let i = 1; i <= 4; i++) {
     const price = num('Level' + i, 0);
