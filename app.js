@@ -17,13 +17,31 @@ import { PushNotifications } from '@capacitor/push-notifications';
     {symbol:'AUD/USD', name:'Australian Dollar / U.S. Dollar', icon:'A', precision:5},
     {symbol:'BTC/USD', name:'Bitcoin / U.S. Dollar', icon:'₿', cls:'btcflag', precision:2},
   ];
-  const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400}; const XAU_MARKET_CLOCK=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
+  const WITA_OFFSET_SECONDS = 8 * 60 * 60;
+  const WITA_TIME_ZONE = 'Asia/Makassar';
+  const chartTimeDate = time => typeof time === 'number'
+    ? new Date(time * 1000)
+    : time && typeof time === 'object' && Number.isFinite(time.year)
+      ? new Date(Date.UTC(time.year, time.month - 1, time.day)) : null;
+  const witaFormatter = options => new Intl.DateTimeFormat('id-ID', {timeZone:WITA_TIME_ZONE, ...options});
+  const chartTickFormatter = (time, tickMarkType) => {
+    const date = chartTimeDate(time); if (!date) return '';
+    if (tickMarkType === 0) return witaFormatter({year:'numeric'}).format(date);
+    if (tickMarkType === 1) return witaFormatter({month:'short'}).format(date);
+    if (tickMarkType === 2) return witaFormatter({day:'2-digit',month:'short'}).format(date);
+    return witaFormatter({hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+  };
+  const chartHoverTimeFormatter = time => {
+    const date = chartTimeDate(time); if (!date) return '';
+    return witaFormatter({day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date) + ' WITA';
+  };
   const defaultMyIndicatorInputs=Object.fromEntries(myIndicatorDefinitions.map(item=>[item.id,item.defval]));
   let savedMyIndicatorInputs={};try{savedMyIndicatorInputs=JSON.parse(localStorage.getItem('bedufx.my-indicator.inputs')||'{}')}catch{}
   let indicatorDrawPending=false;
   const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', pushToken:localStorage.getItem('bedufx.fcm.token')||'', pushListeners:false, socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', indicator:localStorage.getItem('bedufx.indicator')||'user', indicatorInputs:{...defaultMyIndicatorInputs,...savedMyIndicatorInputs}, quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, signalAlertBaseline:null, userIndicatorResults:null, loadId:0, toastTimer:null};
   const $ = id => document.getElementById(id);
-  const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);const WATCHLIST=WATCH.filter(instrument=>instrument.symbol==='XAU/USD'||instrument.symbol==='BTC/USD');
+  const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);
   const fmt = (n, places=2) => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places}) : '—';
   const price = (symbol,n) => fmt(n,itemFor(symbol)?.precision??5);
 
@@ -74,7 +92,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 
   function initChart(){
     const lib=window.LightweightCharts;if(!lib){$('chartEmptyText').textContent='Library chart tidak termuat. Periksa koneksi internet lalu muat ulang halaman.';return}
-    const host=$('priceChart');state.chart=lib.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:'#10131a'},textColor:'#7d8492',fontFamily:'DM Mono, monospace',fontSize:10},grid:{vertLines:{color:'#20242c'},horzLines:{color:'#20242c'}},rightPriceScale:{borderColor:'#282d37',scaleMargins:{top:.12,bottom:.12}},timeScale:{borderColor:'#282d37',timeVisible:true,secondsVisible:false,rightOffset:5},crosshair:{mode:lib.CrosshairMode.Normal,vertLine:{color:'#555d6c',width:1,style:2},horzLine:{color:'#555d6c',width:1,style:2}},handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
+    const host=$('priceChart');state.chart=lib.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:'#10131a'},textColor:'#7d8492',fontFamily:'DM Mono, monospace',fontSize:10},localization:{locale:'id-ID',timeFormatter:chartHoverTimeFormatter},grid:{vertLines:{color:'#20242c'},horzLines:{color:'#20242c'}},rightPriceScale:{borderColor:'#282d37',scaleMargins:{top:.12,bottom:.12}},timeScale:{borderColor:'#282d37',timeVisible:true,secondsVisible:false,rightOffset:5,tickMarkFormatter:chartTickFormatter},crosshair:{mode:lib.CrosshairMode.Normal,vertLine:{color:'#555d6c',width:1,style:2},horzLine:{color:'#555d6c',width:1,style:2}},handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
     const candleOpts={upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',lastValueVisible:true,priceLineVisible:true};
     state.candles=state.chart.addCandlestickSeries(candleOpts);
     state.closeLine=state.chart.addLineSeries({color:'#d4b06b',lineWidth:2,priceLineVisible:true,lastValueVisible:true,visible:false});
@@ -97,7 +115,9 @@ import { PushNotifications } from '@capacitor/push-notifications';
   }
   function intervalLabel(){return intervalSpec(state.interval)?.label||'15m'}
   function aggregateBars(bars,seconds){const grouped=new Map();for(const bar of bars){const time=Math.floor(bar.time/seconds)*seconds;const current=grouped.get(time);if(current){current.high=Math.max(current.high,bar.high);current.low=Math.min(current.low,bar.low);current.close=bar.close;current.volume=(current.volume||0)+(bar.volume||0)}else grouped.set(time,{...bar,time})}return [...grouped.values()]}
-  function isXauMarketClosed(time){const parts=Object.fromEntries(XAU_MARKET_CLOCK.formatToParts(new Date(time*1000)).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));const minuteOfDay=Number(parts.hour)*60+Number(parts.minute);return parts.weekday==='Sat'||(parts.weekday==='Fri'&&minuteOfDay>=17*60)||(parts.weekday==='Sun'&&minuteOfDay<17*60)}function filterClosedXauBars(symbol,bars){return symbol==='XAU/USD'?bars.filter(bar=>!isXauMarketClosed(bar.time)):bars}function toBars(values){return values.map(x=>({time:Math.floor(Date.parse(x.datetime+'Z')/1000),open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+x.volume||0})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)).sort((a,b)=>a.time-b.time)}
+  function isWeekendInWita(time){const day=new Date((time+WITA_OFFSET_SECONDS)*1000).getUTCDay();return day===0||day===6}
+  function filterClosedXauBars(symbol,bars){return symbol==='XAU/USD'?bars.filter(bar=>!isWeekendInWita(bar.time)):bars}
+  function toBars(values){return values.map(x=>({time:Math.floor(Date.parse(x.datetime+'Z')/1000),open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+x.volume||0})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)).sort((a,b)=>a.time-b.time)}
   async function fetchBars(symbol,interval,outputsize=300){
     const url=new URL(REST_BASE);url.search=new URLSearchParams({symbol,interval,outputsize:String(outputsize),timezone:'UTC',apikey:state.key});
     const response=await fetch(url);const data=await response.json();if(!response.ok||data.status==='error'||!data.values)throw new Error(data.message||'Twelve Data tidak mengembalikan candle.');return filterClosedXauBars(symbol,toBars(data.values));
@@ -109,10 +129,10 @@ import { PushNotifications } from '@capacitor/push-notifications';
     [state.candles,state.closeLine,state.rangeHigh,state.rangeLow,state.stopLine,state.targetLine].forEach(s=>s.setData([]));state.candles.setMarkers([]);
     if(!state.key)return;
     try{
-      const spec=intervalSpec(state.interval);const chartLookback=state.indicator==='user'?Math.max(300,Number(state.indicatorInputs.Lookback)||1500):300;const sourceSize=Math.min(5000,chartLookback*spec.multiplier);const mainPromise=fetchBars(sym,spec.sourceInterval,sourceSize).then(bars=>filterClosedXauBars(sym,spec.multiplier>1?aggregateBars(bars,spec.seconds):bars));const parentPromise=state.indicator==='user'?Promise.resolve([]):spec.sourceInterval==='1h'&&spec.multiplier===1?mainPromise:fetchBars(sym,'1h',300);const [bars,parent]=await Promise.all([mainPromise,parentPromise.catch(error=>{console.warn('Timeframe tambahan gagal dimuat:',error);return []})]);if(id!==state.loadId)return;
+      const spec=intervalSpec(state.interval);const chartLookback=state.indicator==='user'?Math.max(300,Number(state.indicatorInputs.Lookback)||1500):300;const sourceSize=Math.min(5000,chartLookback*spec.multiplier);const mainPromise=fetchBars(sym,spec.sourceInterval,sourceSize).then(bars=>filterClosedXauBars(sym,spec.multiplier>1?aggregateBars(bars,spec.seconds):bars));const parentPromise=spec.sourceInterval==='1h'&&spec.multiplier===1?mainPromise:fetchBars(sym,'1h',300);const [bars,parent]=await Promise.all([mainPromise,parentPromise]);if(id!==state.loadId)return;
       state.bars=bars;state.htf=parent;const sec=spec.seconds;const now=Math.floor(Date.now()/1000);const last=state.bars.at(-1);if(last&&last.time+sec>now)state.bars.pop();
       if(!state.bars.length)throw new Error('Belum ada candle untuk instrumen dan timeframe ini.');
-      state.candles.setData(state.bars);state.closeLine.setData(state.bars.map(b=>({time:b.time,value:b.close})));state.chart.priceScale('right').applyOptions({autoScale:true});setChartEmpty(false);renderIndicator();state.signalAlertBaseline=state.bars.at(-1)?.time??null;updateHeader();const visibleEnd=state.bars.length+5;const visibleStart=Math.max(0,state.bars.length-35);state.chart.timeScale().setVisibleLogicalRange({from:visibleStart,to:visibleEnd});state.chart.timeScale().scrollToRealTime();$('candleTime').textContent=`${Math.min(35,state.bars.length)} candle · ${intervalLabel()} · WITA`;
+      state.candles.setData(state.bars);state.closeLine.setData(state.bars.map(b=>({time:b.time,value:b.close})));setChartEmpty(false);renderIndicator();state.signalAlertBaseline=state.bars.at(-1)?.time??null;updateHeader();const visibleEnd=state.bars.length+5;const visibleStart=Math.max(0,state.bars.length-35);state.chart.timeScale().setVisibleLogicalRange({from:visibleStart,to:visibleEnd});$('candleTime').textContent=`${Math.min(35,state.bars.length)} candle · ${intervalLabel()} · WITA`;
     }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('summarySignalMeta').textContent=`Data indikator belum tersedia · ${intervalLabel()}`;$('candleTime').textContent='Data candle tidak tersedia';}
   }
 
@@ -134,13 +154,14 @@ import { PushNotifications } from '@capacitor/push-notifications';
   function renderMyIndicator(alertNew=false){
     const data=state.bars.map(bar=>({timestamp:bar.time*1000,open:bar.open,high:bar.high,low:bar.low,close:bar.close}));
     if(state.liveBarTime===null&&data.length)data.push({...data.at(-1)});
-    const result={extendData:{inputs:state.indicatorInputs}};const rows=myIndicator.calc(data,result);state.userIndicatorResults=result;
+    const higherBars=state.htf.map(bar=>({timestamp:bar.time*1000,open:bar.open,high:bar.high,low:bar.low,close:bar.close}));
+    const result={extendData:{inputs:state.indicatorInputs,higherBars}};const rows=myIndicator.calc(data,result);state.userIndicatorResults=result;
     state.rangeHigh.setData([]);state.rangeLow.setData([]);state.stopLine.setData([]);state.targetLine.setData([]);state.candles.setMarkers([]);
-    const ob=result._ob||{},zones=ob.zones||[],signals=[...(ob.sigs||[])].sort((a,b)=>(b.confirmedTime??b.t)-(a.confirmedTime??a.t));
+    const ob=result._ob||{},zones=ob.zones||[],context=ob.contextZones||{},poi=context.poi||[],swings=context.zones||[],signals=[...(ob.sigs||[])].sort((a,b)=>(b.confirmedTime??b.t)-(a.confirmedTime??a.t));
     const latest=signals[0],signal=latest?{side:latest.buy?'BUY':'SELL',kind:latest.sr?'S&R':'OB',time:latest.confirmedTime??latest.t}:null;
     const bias=ob.bias===1?'BULLISH':ob.bias===-1?'BEARISH':'NEUTRAL';
-    const broken=zones.filter(zone=>(zone.breaks||0)>0).length;
-    renderIndicatorSummary({title:'My Indicator · OB + S&R',bias,ob:`${zones.length} aktif · ${broken} pernah tembus`,sr:`S ${ob.srSup?.length||0} · R ${ob.srRes?.length||0}`,signal});
+    const supportCount=swings.filter(zone=>zone.s<0).length,resistanceCount=swings.filter(zone=>zone.s>0).length;
+    renderIndicatorSummary({title:'My Indicator · OB + S&R',bias,ob:`${poi.length} zona fresh`,sr:`S ${supportCount} · R ${resistanceCount}`,signal});
     state.latestSignalIndex=ob.sigs?.reduce((latestIndex,item)=>Math.max(latestIndex,item.i),-1)??-1;drawMyIndicator();
     const liveIndex=state.liveBarTime===null?-1:state.bars.findIndex(bar=>bar.time===state.liveBarTime);const confirmedCount=liveIndex<0?state.bars.length:liveIndex;const lastClosed=confirmedCount?state.bars[confirmedCount-1]:null;
     if(alertNew&&lastClosed&&lastClosed.time>(state.signalAlertBaseline??Infinity)){
@@ -172,7 +193,8 @@ import { PushNotifications } from '@capacitor/push-notifications';
   }
   function updateHeader(){const q=state.quotes.get(state.active);const bar=state.bars.at(-1);const value=q?.price??bar?.close;if(Number.isFinite(value))$('chartPrice').textContent=price(state.active,value);if(q){const move=delta(q.price,q.reference);$('chartChange').textContent=move===null?'LIVE':`${move>=0?'+':''}${move.toFixed(2)}% · LIVE`;$('chartChange').className='delayed-note '+changeClass(move)}else if(bar){$('chartChange').textContent=`${intervalLabel()} · ${new Date(bar.time*1000).toLocaleTimeString('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit'})} WITA`;$('chartChange').className='delayed-note'}}
   function onLivePrice(symbol,quote){
-    if(symbol!==state.active||!state.chart||!state.key)return;if(symbol==='XAU/USD'&&isXauMarketClosed(quote.time))return;
+    if(symbol!==state.active||!state.chart||!state.key)return;
+    if(symbol==='XAU/USD'&&isWeekendInWita(quote.time))return;
     const sec=intervalSpec(state.interval)?.seconds||300;const time=Math.floor(quote.time/sec)*sec;
     let last=state.bars.at(-1);if(!last||time<last.time)return;
     if(time>last.time){last={time,open:quote.price,high:quote.price,low:quote.price,close:quote.price};state.bars.push(last);state.liveBarTime=time}
@@ -189,11 +211,11 @@ import { PushNotifications } from '@capacitor/push-notifications';
   function toggleWatchlist(){const open=$('marketLayout').classList.toggle('show-watchlist');$('toggleWatchlist').setAttribute('aria-expanded',String(open));$('toggleWatchlist').textContent=open?'× Tutup watchlist':'☷ Watchlist';$('focusWatchlist').setAttribute('aria-expanded',String(open));if(open)$('watchlistPanel').scrollIntoView({behavior:'smooth',block:'nearest'})}
 
   function renderWatchlist(){
-    $('watchlistRows').innerHTML=WATCHLIST.map(instrument=>{const quote=state.quotes.get(instrument.symbol),move=quote?delta(quote.price,quote.reference):null;return `<div class="watch-row ${instrument.symbol===state.active?'selected':''}" data-symbol="${instrument.symbol}"><div class="watch-symbol"><span class="flag ${instrument.cls||''}">${instrument.icon}</span><span class="symbol-lines"><b>${instrument.symbol.replace('/',' / ')}</b><small>${instrument.name}</small></span></div><span class="watch-price">${quote?price(instrument.symbol,quote.price):'—'}</span><span class="watch-change ${move===null?'neutral':changeClass(move)}">${move===null?'—':`${move>0?'+':''}${move.toFixed(2)}%`}</span></div>`}).join('');
+    $('watchlistRows').innerHTML=WATCH.map(instrument=>{const quote=state.quotes.get(instrument.symbol),move=quote?delta(quote.price,quote.reference):null;return `<div class="watch-row ${instrument.symbol===state.active?'selected':''}" data-symbol="${instrument.symbol}"><div class="watch-symbol"><span class="flag ${instrument.cls||''}">${instrument.icon}</span><span class="symbol-lines"><b>${instrument.symbol.replace('/',' / ')}</b><small>${instrument.name}</small></span></div><span class="watch-price">${quote?price(instrument.symbol,quote.price):'—'}</span><span class="watch-change ${move===null?'neutral':changeClass(move)}">${move===null?'—':`${move>0?'+':''}${move.toFixed(2)}%`}</span></div>`}).join('');
     $('watchlistRows').querySelectorAll('.watch-row').forEach(row=>row.addEventListener('click',()=>selectInstrument(row.dataset.symbol)));
   }
   function renderMovers(){const moves=[...state.quotes.entries()].map(([symbol,q])=>({symbol,move:delta(q.price,q.reference)})).filter(x=>x.move!==null);if(!moves.length)return;moves.sort((a,b)=>Math.abs(b.move)-Math.abs(a.move));const top=moves[0],stable=moves.slice().sort((a,b)=>Math.abs(a.move)-Math.abs(b.move))[0];$('topMover').textContent=top.symbol;$('topMoverMeta').innerHTML=`<span class="${changeClass(top.move)}">${top.move>0?'+':''}${top.move.toFixed(2)}%</span> · sejak live`;$('stablePair').textContent=stable.symbol;$('stableMeta').textContent=`${stable.move>0?'+':''}${stable.move.toFixed(2)}% sejak live`}
-  function renderQuote(symbol,quote){const move=delta(quote.price,quote.reference);const cardPrice=$(`price-${symbol}`),cardChange=$(`change-${symbol}`);if(cardPrice)cardPrice.textContent=price(symbol,quote.price);if(cardChange)renderChange(cardChange,move);if(symbol==='XAU/USD'){$('goldPrice').textContent=price(symbol,quote.price);renderChange($('goldChange'),move)}renderWatchlist();renderMovers();$('liveCount').textContent=`${WATCHLIST.filter(instrument=>state.quotes.has(instrument.symbol)).length} LIVE`;if(state.quotes.size)$('watchlistStatus').textContent='Quote watchlist: Twelve Data live';onLivePrice(symbol,quote)}
+  function renderQuote(symbol,quote){const move=delta(quote.price,quote.reference);const cardPrice=$(`price-${symbol}`),cardChange=$(`change-${symbol}`);if(cardPrice)cardPrice.textContent=price(symbol,quote.price);if(cardChange)renderChange(cardChange,move);if(symbol==='XAU/USD'){$('goldPrice').textContent=price(symbol,quote.price);renderChange($('goldChange'),move)}renderWatchlist();renderMovers();$('liveCount').textContent=`${state.quotes.size} LIVE`;if(state.quotes.size)$('watchlistStatus').textContent='Quote watchlist: Twelve Data live';onLivePrice(symbol,quote)}
   function connect(){
     if(!state.key){showModal();return}clearTimeout(state.retry);if(state.socket){try{state.socket.close()}catch{}}
     setConnection('connecting','MENGHUBUNGKAN');$('watchlistStatus').textContent='Menghubungkan quote watchlist…';let ws;
